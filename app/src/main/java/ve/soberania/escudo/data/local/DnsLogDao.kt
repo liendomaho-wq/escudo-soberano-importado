@@ -21,6 +21,18 @@ interface DnsLogDao {
     @Query("SELECT COUNT(*) FROM dns_logs WHERE action = 'ALLOWED'")
     fun observeAllowedCount(): Flow<Int>
 
+    @Query("SELECT * FROM dns_logs WHERE action = 'BLOCKED' ORDER BY timestampEpochMs DESC LIMIT :limit")
+    suspend fun getBlockedLogsSnapshot(limit: Int = 500): List<DnsLogEntity>
+
+    @Query("SELECT COUNT(*) FROM dns_logs")
+    suspend fun getTotalLogsCountSnapshot(): Int
+
+    @Query("SELECT COUNT(*) FROM dns_logs WHERE action = 'BLOCKED'")
+    suspend fun getBlockedLogsCountSnapshot(): Int
+
+    @Query("SELECT COUNT(*) FROM dns_logs WHERE action = 'ALLOWED'")
+    suspend fun getAllowedLogsCountSnapshot(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: DnsLogEntity): Long
 

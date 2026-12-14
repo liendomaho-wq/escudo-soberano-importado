@@ -10,9 +10,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SecurityEventEntity::class,
         BlockedDomainEntity::class,
         DnsLogEntity::class,
-        VaultItemEntity::class
+        VaultItemEntity::class,
+        WhitelistEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class EscudoDatabase : RoomDatabase() {
@@ -20,6 +21,7 @@ abstract class EscudoDatabase : RoomDatabase() {
     abstract fun blockedDomainDao(): BlockedDomainDao
     abstract fun dnsLogDao(): DnsLogDao
     abstract fun vaultDao(): VaultDao
+    abstract fun whitelistDao(): WhitelistDao
 
     companion object {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -69,6 +71,35 @@ abstract class EscudoDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_vault_items_category` " +
                         "ON `vault_items` (`category`)"
+                )
+            }
+        }
+
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `whitelist_domains` (" +
+                        "`domain` TEXT NOT NULL, " +
+                        "`notes` TEXT NOT NULL, " +
+                        "`addedAtEpochMs` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`domain`))"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_whitelist_domains_domain` " +
+                        "ON `whitelist_domains` (`domain`)"
+                )
+                db.execSQL(
+                    "ALTER TABLE `dns_logs` ADD COLUMN `activeProfile` TEXT NOT NULL DEFAULT 'STANDARD'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `dns_logs` ADD COLUMN `threatCategory` TEXT NOT NULL DEFAULT 'GENERAL'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `dns_logs` ADD COLUMN `severity` TEXT NOT NULL DEFAULT 'INFO'"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_dns_logs_activeProfile` " +
+                        "ON `dns_logs` (`activeProfile`)"
                 )
             }
         }

@@ -29,7 +29,9 @@ import ve.soberania.escudo.MainActivity
 import ve.soberania.escudo.R
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.HostsListParser
+import ve.soberania.escudo.domain.context.DnsPolicyDecision
 import ve.soberania.escudo.domain.model.FirewallStatus
+import ve.soberania.escudo.domain.model.SecurityProfile
 import ve.soberania.escudo.service.dns.DnsPacketParser
 import ve.soberania.escudo.service.dns.ParsedDnsQuery
 import java.io.FileInputStream
@@ -55,6 +57,9 @@ class VpnFirewallService : VpnService() {
     @Volatile
     private var packetLoopJob: Job? = null
 
+    @Volatile
+    private var profileObserverJob: Job? = null
+
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
@@ -72,6 +77,7 @@ class VpnFirewallService : VpnService() {
                     activeUpstreamDns.set(extraDns.trim())
                 }
                 startForegroundWithStatus()
+                observeActiveProfileUpdates()
                 startTunnelAndPacketLoop()
                 START_STICKY
             }
@@ -89,9 +95,23 @@ class VpnFirewallService : VpnService() {
 
     override fun onDestroy() {
         closeTunnelResources()
+        profileObserverJob?.cancel()
         serviceScope.cancel()
         _firewallStatus.value = FirewallStatus.STANDBY
         super.onDestroy()
+    }
+
+    private fun observeActiveProfileUpdates() {
+        profileObserverJob?.cancel()
+        val contextManager = (applicationContext as EscudoSoberanoApp).container.contextManager
+        profileObserverJob = serviceScope.launch {
+            contextManager.activeProfile.collect { profile ->
+                if (_firewallStatus.value == FirewallStatus.ACTIVE) {
+                    val manager = getSystemService(NotificationManager::class.java)
+                    manager?.notify(NOTIFICATION_ID, buildStatusNotification(profile))
+                }
+            }
+        }
     }
 
     private fun startTunnelAndPacketLoop() {
@@ -152,25 +172,19 @@ class VpnFirewallService : VpnService() {
         outputStream: FileOutputStream
     ) {
         val appContainer = (applicationContext as EscudoSoberanoApp).container
-        val blockedDao = appContainer.database.blockedDomainDao()
         val logDao = appContainer.database.dnsLogDao()
         val currentUpstream = activeUpstreamDns.get()
+        val decision = appContainer.contextManager.evaluateDnsQuery(query.domain)
 
-        val candidates = DnsPacketParser.extractDomainCandidates(query.domain)
-        val isBlocked = if (candidates.isNotEmpty()) {
-            runCatching { blockedDao.isAnyDomainBlocked(candidates) }.getOrDefault(false)
-        } else {
-            false
-        }
-
-        if (isBlocked) {
+        if (!decision.allowed) {
             val nxPacket = DnsPacketParser.buildNxDomainResponse(query)
             writePacketSafely(outputStream, nxPacket)
             recordDnsLog(
                 logDao = logDao,
                 query = query,
                 action = DnsLogEntity.ACTION_BLOCKED,
-                upstream = LOCAL_BLOCK_LABEL
+                upstream = LOCAL_BLOCK_LABEL,
+                decision = decision
             )
             return
         }
@@ -183,14 +197,16 @@ class VpnFirewallService : VpnService() {
                 logDao = logDao,
                 query = query,
                 action = DnsLogEntity.ACTION_ALLOWED,
-                upstream = currentUpstream
+                upstream = currentUpstream,
+                decision = decision
             )
         } else {
             recordDnsLog(
                 logDao = logDao,
                 query = query,
                 action = DnsLogEntity.ACTION_TIMEOUT,
-                upstream = currentUpstream
+                upstream = currentUpstream,
+                decision = decision
             )
         }
     }
@@ -246,7 +262,8 @@ class VpnFirewallService : VpnService() {
         logDao: ve.soberania.escudo.data.local.DnsLogDao,
         query: ParsedDnsQuery,
         action: String,
-        upstream: String
+        upstream: String,
+        decision: DnsPolicyDecision
     ) {
         runCatching {
             logDao.insertLog(
@@ -254,7 +271,10 @@ class VpnFirewallService : VpnService() {
                     domain = query.domain,
                     queryType = query.queryTypeName,
                     action = action,
-                    upstreamDns = upstream
+                    upstreamDns = upstream,
+                    activeProfile = decision.profile.codeName,
+                    threatCategory = decision.threatCategory,
+                    severity = decision.severity
                 )
             )
             if (logInsertCounter.incrementAndGet() % LOG_PRUNE_INTERVAL == 0) {
@@ -264,6 +284,8 @@ class VpnFirewallService : VpnService() {
     }
 
     private fun stopFirewallInternal() {
+        profileObserverJob?.cancel()
+        profileObserverJob = null
         closeTunnelResources()
         _firewallStatus.value = FirewallStatus.STANDBY
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -279,7 +301,9 @@ class VpnFirewallService : VpnService() {
     }
 
     private fun startForegroundWithStatus() {
-        val notification = buildStatusNotification()
+        val currentProfile = (applicationContext as EscudoSoberanoApp)
+            .container.contextManager.activeProfile.value
+        val notification = buildStatusNotification(currentProfile)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
@@ -307,7 +331,7 @@ class VpnFirewallService : VpnService() {
         }
     }
 
-    private fun buildStatusNotification(): Notification {
+    private fun buildStatusNotification(profile: SecurityProfile): Notification {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -320,7 +344,7 @@ class VpnFirewallService : VpnService() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(getString(R.string.app_name))
+            .setContentTitle("${getString(R.string.app_name)} • ${profile.displayName}")
             .setContentText(getString(R.string.vpn_notification_active_text, activeUpstreamDns.get()))
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

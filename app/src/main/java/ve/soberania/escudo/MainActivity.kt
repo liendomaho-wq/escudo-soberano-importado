@@ -41,6 +41,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import ve.soberania.escudo.ui.AnalizadorUiState
 import ve.soberania.escudo.ui.AnalizadorViewModel
+import ve.soberania.escudo.ui.AuditoriaUiState
+import ve.soberania.escudo.ui.AuditoriaViewModel
 import ve.soberania.escudo.ui.BovedaUiState
 import ve.soberania.escudo.ui.BovedaViewModel
 import ve.soberania.escudo.ui.EscudoUiState
@@ -53,9 +55,9 @@ import ve.soberania.escudo.ui.navigation.EscudoRoute
 import ve.soberania.escudo.ui.navigation.PerfilesRoute
 import ve.soberania.escudo.ui.navigation.TacticalNavItems
 import ve.soberania.escudo.ui.screens.AnalizadorScreen
+import ve.soberania.escudo.ui.screens.AuditoriaScreen
 import ve.soberania.escudo.ui.screens.BovedaScreen
 import ve.soberania.escudo.ui.screens.EscudoScreen
-import ve.soberania.escudo.ui.screens.PerfilesScreen
 import ve.soberania.escudo.ui.theme.EscudoSoberanoTheme
 
 class MainActivity : FragmentActivity() {
@@ -86,6 +88,16 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    private val auditoriaViewModel: AuditoriaViewModel by viewModels {
+        val appContainer = (application as EscudoSoberanoApp).container
+        AuditoriaViewModel.Factory(
+            contextManager = appContainer.contextManager,
+            firewallRepository = appContainer.firewallRepository,
+            postureRepository = appContainer.postureRepository,
+            auditPdfGenerator = appContainer.auditPdfGenerator
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(
@@ -103,6 +115,7 @@ class MainActivity : FragmentActivity() {
                 val escudoUiState by escudoViewModel.uiState.collectAsStateWithLifecycle()
                 val analizadorUiState by analizadorViewModel.uiState.collectAsStateWithLifecycle()
                 val bovedaUiState by bovedaViewModel.uiState.collectAsStateWithLifecycle()
+                val auditoriaUiState by auditoriaViewModel.uiState.collectAsStateWithLifecycle()
 
                 EscudoSoberanoShell(
                     mainUiState = mainUiState,
@@ -112,6 +125,8 @@ class MainActivity : FragmentActivity() {
                     analizadorViewModel = analizadorViewModel,
                     bovedaUiState = bovedaUiState,
                     bovedaViewModel = bovedaViewModel,
+                    auditoriaUiState = auditoriaUiState,
+                    auditoriaViewModel = auditoriaViewModel,
                     onConsumeShareNavigation = mainViewModel::clearSharedPayload
                 )
             }
@@ -161,6 +176,8 @@ fun EscudoSoberanoShell(
     analizadorViewModel: AnalizadorViewModel,
     bovedaUiState: BovedaUiState,
     bovedaViewModel: BovedaViewModel,
+    auditoriaUiState: AuditoriaUiState,
+    auditoriaViewModel: AuditoriaViewModel,
     onConsumeShareNavigation: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -316,7 +333,21 @@ fun EscudoSoberanoShell(
                         )
                     }
                     composable<PerfilesRoute> {
-                        PerfilesScreen(posture = mainUiState.posture)
+                        AuditoriaScreen(
+                            uiState = auditoriaUiState,
+                            onSelectProfile = auditoriaViewModel::selectProfile,
+                            onWhitelistInputChanged = auditoriaViewModel::onWhitelistInputChanged,
+                            onWhitelistSearchChanged = auditoriaViewModel::onWhitelistSearchChanged,
+                            onAddWhitelistDomain = auditoriaViewModel::addWhitelistDomain,
+                            onRemoveWhitelistDomain = auditoriaViewModel::removeWhitelistDomain,
+                            onExportPdfToUri = auditoriaViewModel::exportAuditPdfToUri,
+                            onSharePdfClick = auditoriaViewModel::prepareShareableAuditPdf,
+                            onConsumeSharePdf = auditoriaViewModel::consumePendingSharePdf,
+                            onRequestClearLogs = auditoriaViewModel::requestClearLogs,
+                            onConfirmClearLogs = auditoriaViewModel::confirmClearLogs,
+                            onDismissClearLogsConfirmation = auditoriaViewModel::dismissClearLogsConfirmation,
+                            onDismissMessages = auditoriaViewModel::dismissMessages
+                        )
                     }
                 }
             }

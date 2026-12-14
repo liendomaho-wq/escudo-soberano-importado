@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import ve.soberania.escudo.data.local.SecurityEventDao
 import ve.soberania.escudo.data.local.SecurityEventEntity
+import ve.soberania.escudo.domain.context.ContextManager
 import ve.soberania.escudo.domain.model.SystemPosture
 import ve.soberania.escudo.domain.repository.PostureRepository
 import ve.soberania.escudo.security.DeviceSecurityProbe
@@ -15,7 +16,8 @@ import ve.soberania.escudo.service.VpnFirewallService
 
 class OfflinePostureRepository(
     private val securityProbe: DeviceSecurityProbe,
-    private val securityEventDao: SecurityEventDao
+    private val securityEventDao: SecurityEventDao,
+    private val contextManager: ContextManager
 ) : PostureRepository {
 
     private val hardwareCapabilities = MutableStateFlow(
@@ -28,14 +30,15 @@ class OfflinePostureRepository(
     override val systemPosture: Flow<SystemPosture> = combine(
         VpnFirewallService.firewallStatus,
         hardwareCapabilities,
-        securityEventDao.observeEventCount()
-    ) { vpnStatus, hardware, eventCount ->
+        securityEventDao.observeEventCount(),
+        contextManager.activeProfile
+    ) { vpnStatus, hardware, eventCount, profile ->
         SystemPosture(
             firewallStatus = vpnStatus,
             isOfflineVerified = true,
             isBiometricStrongReady = hardware.isBiometricStrongAvailable,
             isHardwareKeystoreReady = hardware.isAndroidKeystoreAvailable,
-            activeProfileName = DEFAULT_PROFILE_NAME,
+            activeProfileName = profile.displayName,
             auditEventsCount = eventCount
         )
     }
@@ -71,9 +74,5 @@ class OfflinePostureRepository(
         withContext(Dispatchers.IO) {
             securityEventDao.clearEventsByModule(module)
         }
-    }
-
-    private companion object {
-        const val DEFAULT_PROFILE_NAME = "SOBERANO_BASE"
     }
 }

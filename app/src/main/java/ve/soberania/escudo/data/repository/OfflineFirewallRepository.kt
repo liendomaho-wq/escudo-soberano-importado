@@ -140,6 +140,40 @@ class OfflineFirewallRepository(
         }
     }
 
+    override suspend fun buildAuditReportSnapshot(
+        activeProfile: ve.soberania.escudo.domain.model.SecurityProfile,
+        whitelistCount: Int,
+        heuristicEventsCount: Int,
+        isOfflineVerified: Boolean
+    ): ve.soberania.escudo.domain.report.AuditReportData = withContext(Dispatchers.IO) {
+        val totalQueries = dnsLogDao.getTotalLogsCountSnapshot()
+        val blockedCount = dnsLogDao.getBlockedLogsCountSnapshot()
+        val allowedCount = dnsLogDao.getAllowedLogsCountSnapshot()
+        val blacklistCount = blockedDomainDao.getCountSnapshot()
+        val blockedIncidents = dnsLogDao.getBlockedLogsSnapshot(limit = 500)
+
+        val byProfile = blockedIncidents.groupingBy {
+            ve.soberania.escudo.domain.model.SecurityProfile.fromCodeName(it.activeProfile)
+        }.eachCount()
+
+        val byVector = blockedIncidents.groupingBy { it.threatCategory }.eachCount()
+
+        ve.soberania.escudo.domain.report.AuditReportData(
+            generatedAtEpochMs = System.currentTimeMillis(),
+            activeProfile = activeProfile,
+            totalQueriesAnalyzed = totalQueries,
+            allowedQueries = allowedCount,
+            blockedQueries = blockedCount,
+            blacklistDomainCount = blacklistCount,
+            whitelistDomainCount = whitelistCount,
+            heuristicEventsCount = heuristicEventsCount,
+            blockedByProfile = byProfile,
+            blockedByVector = byVector,
+            blockedIncidents = blockedIncidents,
+            isOfflineVerified = isOfflineVerified
+        )
+    }
+
     private fun loadInitialUpstreamDns(): String {
         val stored = prefs.getString(KEY_UPSTREAM_DNS, DEFAULT_UPSTREAM_DNS) ?: DEFAULT_UPSTREAM_DNS
         val validated = if (HostsListParser.isValidIpv4Address(stored)) stored else DEFAULT_UPSTREAM_DNS

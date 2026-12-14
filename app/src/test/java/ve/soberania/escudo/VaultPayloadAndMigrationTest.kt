@@ -122,7 +122,11 @@ class VaultPayloadAndMigrationTest {
         v2Helper.close()
 
         val roomDb = Room.databaseBuilder(context, EscudoDatabase::class.java, dbName)
-            .addMigrations(EscudoDatabase.MIGRATION_1_2, EscudoDatabase.MIGRATION_2_3)
+            .addMigrations(
+                EscudoDatabase.MIGRATION_1_2,
+                EscudoDatabase.MIGRATION_2_3,
+                EscudoDatabase.MIGRATION_3_4
+            )
             .allowMainThreadQueries()
             .build()
 

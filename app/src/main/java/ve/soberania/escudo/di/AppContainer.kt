@@ -3,11 +3,18 @@ package ve.soberania.escudo.di
 import android.content.Context
 import androidx.room.Room
 import ve.soberania.escudo.data.local.EscudoDatabase
+import ve.soberania.escudo.data.repository.EncryptedVaultRepository
 import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.data.repository.OfflinePostureRepository
+import ve.soberania.escudo.domain.context.ContextManager
+import ve.soberania.escudo.domain.heuristic.HeuristicEngine
+import ve.soberania.escudo.domain.report.AuditPdfGenerator
 import ve.soberania.escudo.domain.repository.FirewallRepository
 import ve.soberania.escudo.domain.repository.PostureRepository
+import ve.soberania.escudo.domain.repository.VaultRepository
 import ve.soberania.escudo.security.DeviceSecurityProbe
+import ve.soberania.escudo.security.vault.SecureClipboardHelper
+import ve.soberania.escudo.security.vault.VaultCryptoManager
 
 class AppContainer(context: Context) {
 
@@ -21,9 +28,18 @@ class AppContainer(context: Context) {
         )
             .addMigrations(
                 EscudoDatabase.MIGRATION_1_2,
-                EscudoDatabase.MIGRATION_2_3
+                EscudoDatabase.MIGRATION_2_3,
+                EscudoDatabase.MIGRATION_3_4
             )
             .build()
+    }
+
+    val contextManager: ContextManager by lazy {
+        ContextManager(
+            context = appContext,
+            blockedDomainDao = database.blockedDomainDao(),
+            whitelistDao = database.whitelistDao()
+        )
     }
 
     val deviceSecurityProbe: DeviceSecurityProbe by lazy {
@@ -33,7 +49,8 @@ class AppContainer(context: Context) {
     val postureRepository: PostureRepository by lazy {
         OfflinePostureRepository(
             securityProbe = deviceSecurityProbe,
-            securityEventDao = database.securityEventDao()
+            securityEventDao = database.securityEventDao(),
+            contextManager = contextManager
         )
     }
 
@@ -45,24 +62,28 @@ class AppContainer(context: Context) {
         )
     }
 
-    val heuristicEngine: ve.soberania.escudo.domain.heuristic.HeuristicEngine by lazy {
-        ve.soberania.escudo.domain.heuristic.HeuristicEngine()
+    val heuristicEngine: HeuristicEngine by lazy {
+        HeuristicEngine()
     }
 
-    val vaultCryptoManager: ve.soberania.escudo.security.vault.VaultCryptoManager by lazy {
-        ve.soberania.escudo.security.vault.VaultCryptoManager()
+    val vaultCryptoManager: VaultCryptoManager by lazy {
+        VaultCryptoManager()
     }
 
-    val secureClipboardHelper: ve.soberania.escudo.security.vault.SecureClipboardHelper by lazy {
-        ve.soberania.escudo.security.vault.SecureClipboardHelper(appContext)
+    val secureClipboardHelper: SecureClipboardHelper by lazy {
+        SecureClipboardHelper(appContext)
     }
 
-    val vaultRepository: ve.soberania.escudo.domain.repository.VaultRepository by lazy {
-        ve.soberania.escudo.data.repository.EncryptedVaultRepository(
+    val vaultRepository: VaultRepository by lazy {
+        EncryptedVaultRepository(
             context = appContext,
             vaultDao = database.vaultDao(),
             cryptoManager = vaultCryptoManager
         )
+    }
+
+    val auditPdfGenerator: AuditPdfGenerator by lazy {
+        AuditPdfGenerator(appContext)
     }
 
     private companion object {

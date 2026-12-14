@@ -4,11 +4,11 @@
     <string name="nav_escudo">Escudo</string>
     <string name="nav_analizador">Analizador</string>
     <string name="nav_boveda">Bóveda</string>
-    <string name="nav_perfiles">Perfiles</string>
+    <string name="nav_perfiles">Auditoría</string>
     <string name="cd_nav_escudo">Pestaña Escudo</string>
     <string name="cd_nav_analizador">Pestaña Analizador</string>
     <string name="cd_nav_boveda">Pestaña Bóveda</string>
-    <string name="cd_nav_perfiles">Pestaña Perfiles</string>
+    <string name="cd_nav_perfiles">Pestaña Auditoría y Perfiles</string>
     <string name="status_offline_sovereign">100% OFFLINE • CERO TELEMETRÍA</string>
     <string name="escudo_title">Cortafuegos DNS Local</string>
     <string name="escudo_subtitle">Inspección local UDP/53 en 10.0.0.2/32. Filtrado 100 % local • Cero telemetría (solo las consultas permitidas usan tu DNS configurado cuando hay red).</string>
@@ -43,8 +43,9 @@
     <string name="boveda_new_secret">Nuevo registro</string>
     <string name="boveda_import_doc">Importar doc (≤512 KB)</string>
     <string name="boveda_empty_unlocked">No hay registros en esta categoría. Crea una credencial, una nota táctica o importa un documento cifrado.</string>
-    <string name="perfiles_title">Perfiles Tácticos</string>
-    <string name="perfiles_subtitle">Políticas de endurecimiento local, listas de bloqueo soberanas y exportación cifrada sin nube.</string>
+    <string name="auditoria_title">Perfiles y Auditoría PDF</string>
+    <string name="auditoria_subtitle">Perfiles de contexto DNS en tiempo real, Lista Blanca local y reporte técnico PDF verificable sin conexión.</string>
+    <string name="auditoria_export_pdf">Exportar Reporte Técnico PDF</string>
     <string name="vpn_notification_channel_name">Cortafuegos DNS Soberano</string>
     <string name="vpn_notification_channel_desc">Estado operativo del túnel VPN local de filtrado DNS.</string>
     <string name="vpn_notification_active_text">Cortafuegos DNS activo • Reenvío protegido hacia %1$s</string>

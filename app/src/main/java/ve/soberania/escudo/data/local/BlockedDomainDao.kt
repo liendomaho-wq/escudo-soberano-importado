@@ -24,6 +24,9 @@ interface BlockedDomainDao {
     @Query("SELECT COUNT(*) FROM blocked_domains")
     fun observeCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM blocked_domains")
+    suspend fun getCountSnapshot(): Int
+
     @Query("SELECT domain FROM blocked_domains ORDER BY domain ASC")
     suspend fun getAllDomainStrings(): List<String>
 

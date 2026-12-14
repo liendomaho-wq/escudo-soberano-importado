@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.model.FirewallStatus
+import ve.soberania.escudo.domain.model.SecurityProfile
+import ve.soberania.escudo.domain.report.AuditReportData
 
 interface FirewallRepository {
     val firewallStatus: StateFlow<FirewallStatus>
@@ -22,4 +24,11 @@ interface FirewallRepository {
     suspend fun exportHostsToUri(uri: Uri): Result<Int>
     suspend fun clearDnsLogs()
     suspend fun clearBlocklist()
+
+    suspend fun buildAuditReportSnapshot(
+        activeProfile: SecurityProfile,
+        whitelistCount: Int,
+        heuristicEventsCount: Int,
+        isOfflineVerified: Boolean
+    ): AuditReportData
 }
