@@ -67,6 +67,12 @@ class OfflinePostureRepository(
         }
     }
 
+    override suspend fun clearAuditEvents(module: String) {
+        withContext(Dispatchers.IO) {
+            securityEventDao.clearEventsByModule(module)
+        }
+    }
+
     private companion object {
         const val DEFAULT_PROFILE_NAME = "SOBERANO_BASE"
     }

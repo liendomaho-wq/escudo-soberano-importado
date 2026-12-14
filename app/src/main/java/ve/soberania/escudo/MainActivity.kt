@@ -261,7 +261,8 @@ fun EscudoSoberanoShell(
                             onInputChanged = analizadorViewModel::onInputChanged,
                             onPasteText = analizadorViewModel::pasteFromClipboard,
                             onClearAll = analizadorViewModel::clearAll,
-                            onAnalyzeClick = analizadorViewModel::analyzeCurrentInput
+                            onAnalyzeClick = analizadorViewModel::analyzeCurrentInput,
+                            onClearHistory = analizadorViewModel::clearAuditHistory
                         )
                     }
                     composable<BovedaRoute> {

@@ -13,7 +13,6 @@ class HeuristicEngineTest {
 
     @Test
     fun detectsCyrillicHomographAttack() {
-        // Cyrillic small letter 'а' (U+0430) impersonating Latin 'a' in apple.com
         val cyrillicUrl = "https://www.\u0430pple.com/soporte"
         val result = engine.analyze(cyrillicUrl)
 
@@ -72,5 +71,56 @@ class HeuristicEngineTest {
         assertEquals(RiskLevel.BAJO, result.riskLevel)
         assertEquals(0, result.score)
         assertTrue(result.findings.isEmpty())
+    }
+
+    @Test
+    fun doesNotFalsePositiveOnCompoundVenezuelanSuffixAndInformativeSms() {
+        val govDomain = engine.analyze("https://portal.banco.gob.ve/consultas")
+        assertEquals(RiskLevel.BAJO, govDomain.riskLevel)
+        assertEquals(0, govDomain.score)
+        assertTrue(govDomain.findings.isEmpty())
+
+        val informativeSms = engine.analyze(
+            "Tu banco informa que el horario de atención mañana en sucursales será de 8:00 am a 3:00 pm."
+        )
+        assertEquals(RiskLevel.BAJO, informativeSms.riskLevel)
+        assertEquals(0, informativeSms.score)
+        assertTrue(informativeSms.findings.isEmpty())
+
+        val spanishDiacriticsUrl = engine.analyze("https://información.gob.ve/españa")
+        assertEquals(RiskLevel.BAJO, spanishDiacriticsUrl.riskLevel)
+        assertEquals(0, spanishDiacriticsUrl.score)
+    }
+
+    @Test
+    fun excludesCommonFilenamesFromDomainExtraction() {
+        val text = "Adjunto informe.pdf, presupuesto.xlsx, respaldo.zip y captura.png para revisión."
+        val result = engine.analyze(text)
+
+        assertTrue(result.inspectedDomains.isEmpty())
+        assertTrue(result.extractedUrls.isEmpty())
+        assertEquals(RiskLevel.BAJO, result.riskLevel)
+        assertEquals(0, result.score)
+    }
+
+    @Test
+    fun detectsPercentEncodedDomainHexDecimalAndIpv6Literal() {
+        val percentEncoded = engine.analyze("https://banco%2ecom.evil.xyz/acceso")
+        assertTrue(percentEncoded.findings.any {
+            it.vector == AttackVector.URL_SHORTENER_OBFUSCATION && it.matchedEvidence.contains("%2e")
+        })
+        assertTrue(percentEncoded.score >= 40)
+
+        val hexIp = engine.analyze("http://0xC0A80101/login")
+        assertTrue(hexIp.findings.any { it.vector == AttackVector.URL_SHORTENER_OBFUSCATION })
+        assertTrue(hexIp.score >= 40)
+
+        val decimalIp = engine.analyze("http://3232235777/verificar")
+        assertTrue(decimalIp.findings.any { it.vector == AttackVector.URL_SHORTENER_OBFUSCATION })
+        assertTrue(decimalIp.score >= 40)
+
+        val ipv6Literal = engine.analyze("http://[2001:db8::1]/seguridad")
+        assertTrue(ipv6Literal.findings.any { it.vector == AttackVector.URL_SHORTENER_OBFUSCATION })
+        assertTrue(ipv6Literal.score >= 40)
     }
 }

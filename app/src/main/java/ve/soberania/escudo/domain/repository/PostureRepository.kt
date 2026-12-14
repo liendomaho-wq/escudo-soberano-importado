@@ -16,4 +16,6 @@ interface PostureRepository {
         summary: String,
         severity: String
     )
+
+    suspend fun clearAuditEvents(module: String)
 }

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Search
@@ -29,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -65,6 +67,7 @@ fun AnalizadorScreen(
     onPasteText: (String?) -> Unit,
     onClearAll: () -> Unit,
     onAnalyzeClick: () -> Unit,
+    onClearHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val clipboardManager = LocalClipboardManager.current
@@ -228,7 +231,30 @@ fun AnalizadorScreen(
             }
 
             if (uiState.recentAuditEvents.isNotEmpty()) {
-                TacticalSectionCard(title = "HISTORIAL DE ALERTAS EN ROOM") {
+                TacticalSectionCard(title = "REGISTRO LOCAL DE ALERTAS") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Solo nivel de riesgo, puntaje y reglas activadas",
+                            style = EscudoMonoTypography.logSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onClearHistory,
+                            modifier = Modifier.testTag("analizador_clear_history_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = stringResource(R.string.analizador_clear_history),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         uiState.recentAuditEvents.forEach { event ->
                             SecurityAuditRow(event = event)
@@ -432,9 +458,9 @@ private fun FindingBreakdownCard(finding: HeuristicFinding) {
 
 @Composable
 private fun SecurityAuditRow(event: SecurityEventEntity) {
-    val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val dateTimeFormatter = remember { SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US) }
     val timestamp = remember(event.createdAtEpochMs) {
-        timeFormatter.format(Date(event.createdAtEpochMs))
+        dateTimeFormatter.format(Date(event.createdAtEpochMs))
     }
     val severityColor = when (event.severity) {
         RiskLevel.CRITICO.name -> MaterialTheme.colorScheme.error
@@ -464,7 +490,7 @@ private fun SecurityAuditRow(event: SecurityEventEntity) {
             text = event.summary,
             style = EscudoMonoTypography.logSmall,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis
         )
     }

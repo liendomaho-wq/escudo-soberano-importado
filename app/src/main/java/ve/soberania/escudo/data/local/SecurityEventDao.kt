@@ -17,4 +17,7 @@ interface SecurityEventDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEvent(event: SecurityEventEntity): Long
+
+    @Query("DELETE FROM security_events WHERE module = :module")
+    suspend fun clearEventsByModule(module: String)
 }

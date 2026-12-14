@@ -462,7 +462,7 @@ fun EscudoScreen(
                 }
             }
 
-            TacticalSectionCard(title = "FEED EN TIEMPO REAL (ROOM LOCAL)") {
+            TacticalSectionCard(title = "FEED EN TIEMPO REAL (REGISTRO LOCAL)") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

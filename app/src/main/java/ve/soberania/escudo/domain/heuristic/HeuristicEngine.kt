@@ -76,26 +76,29 @@ class HeuristicEngine {
                 ruleTitle = "Dominio Punycode (IDN xn--)",
                 severity = RiskLevel.CRITICO,
                 points = 45,
-                technicalExplanation = "El dominio usa codificación Punycode ('xn--'), técnica frecuente para ocultar caracteres Unicode no latinos que imitan marcas o bancos legítimos.",
+                technicalExplanation = "El dominio usa codificación Punycode ('xn--'), técnica frecuente para ocultar caracteres Unicode no latinos que imitan marcas o entidades legítimas.",
                 matchedEvidence = punycodeHosts.joinToString(", ")
             )
         }
 
         val confusableMatches = mutableListOf<String>()
         authorities.forEach { auth ->
-            val hostCodepoints = findConfusableCodepoints(auth.host)
-            if (hostCodepoints.isNotEmpty()) {
-                confusableMatches += "${auth.host} [${hostCodepoints.joinToString(", ")}]"
+            val mixed = detectMixedScriptHomograph(auth.host)
+            if (mixed.isNotEmpty()) {
+                confusableMatches += "${auth.host} [${mixed.joinToString(", ")}]"
             }
         }
 
         if (confusableMatches.isEmpty()) {
-            // Check raw text tokens containing dots in case non-ASCII host wasn't matched by ASCII URL regex
             val tokenMatches = rawText.split(Regex("\\s+")).mapNotNull { token ->
-                val cleaned = token.trim(',', '.', ';', ':', '!', '?', ')', '(', '"', '\'')
-                if (cleaned.contains('.') && findConfusableCodepoints(cleaned).isNotEmpty()) {
-                    val cps = findConfusableCodepoints(cleaned)
-                    "$cleaned [${cps.joinToString(", ")}]"
+                val cleaned = trimTrailingPunctuation(token)
+                if (cleaned.contains('.') && !hasExcludedFileExtension(cleaned)) {
+                    val mixed = detectMixedScriptHomograph(cleaned)
+                    if (mixed.isNotEmpty()) {
+                        "$cleaned [${mixed.joinToString(", ")}]"
+                    } else {
+                        null
+                    }
                 } else {
                     null
                 }
@@ -106,10 +109,10 @@ class HeuristicEngine {
         if (confusableMatches.isNotEmpty()) {
             findings += HeuristicFinding(
                 vector = AttackVector.HOMOGRAPH_PUNYCODE,
-                ruleTitle = "Suplantación Homográfica Unicode",
+                ruleTitle = "Suplantación Homográfica Unicode (Mezcla de Alfabetos)",
                 severity = RiskLevel.CRITICO,
                 points = 50,
-                technicalExplanation = "Se detectaron caracteres de alfabetos confusables (cirílico, griego o ancho completo) mezclados en un dominio para suplantar visualmente letras latinas.",
+                technicalExplanation = "Se detectó mezcla real de caracteres confusables (cirílico, griego, armenio o ancho completo) junto a letras latinas para suplantar visualmente un dominio.",
                 matchedEvidence = confusableMatches.distinct().joinToString("; ")
             )
         }
@@ -151,18 +154,34 @@ class HeuristicEngine {
             )
         }
 
+        val percentEncodedHosts = authorities
+            .map { it.host }
+            .filter { host -> PERCENT_ENCODED_REGEX.containsMatchIn(host) }
+            .distinct()
+
+        if (percentEncodedHosts.isNotEmpty()) {
+            findings += HeuristicFinding(
+                vector = AttackVector.URL_SHORTENER_OBFUSCATION,
+                ruleTitle = "Dominio Codificado con Porcentaje (%XX)",
+                severity = RiskLevel.CRITICO,
+                points = 40,
+                technicalExplanation = "La codificación hexadecimal '%XX' dentro del nombre de host oculta el destino real frente a inspecciones visuales rápidas y filtros ingenuos.",
+                matchedEvidence = percentEncodedHosts.joinToString(", ")
+            )
+        }
+
         val literalIpHosts = authorities
             .map { it.host }
-            .filter { host -> HostsListParser.isValidIpv4Address(host) }
+            .filter { host -> isAnyLiteralOrObfuscatedIp(host) }
             .distinct()
 
         if (literalIpHosts.isNotEmpty()) {
             findings += HeuristicFinding(
                 vector = AttackVector.URL_SHORTENER_OBFUSCATION,
-                ruleTitle = "Dirección IP Literal en Lugar de Dominio",
+                ruleTitle = "Dirección IP Literal u Ofuscada (IPv4/IPv6/Hex/Decimal)",
                 severity = RiskLevel.CRITICO,
                 points = 40,
-                technicalExplanation = "Los servicios legítimos rara vez enlazan a direcciones IPv4 directas; suele indicar infraestructura efímera o evasión de filtros DNS.",
+                technicalExplanation = "Los servicios legítimos rara vez enlazan a direcciones IP literales, IPv6 o formatos hexadecimales/decimales de 32 bits diseñados para evadir filtros DNS.",
                 matchedEvidence = literalIpHosts.joinToString(", ")
             )
         }
@@ -170,10 +189,10 @@ class HeuristicEngine {
         val deepSubdomainHosts = authorities
             .map { it.host.lowercase(Locale.ROOT) }
             .filter { host ->
-                if (HostsListParser.isValidIpv4Address(host)) return@filter false
-                val labels = host.split('.').filter { it.isNotEmpty() }
-                val effectiveLabels = if (labels.firstOrNull() == "www") labels.drop(1) else labels
-                effectiveLabels.size >= 4
+                if (isAnyLiteralOrObfuscatedIp(host) || PERCENT_ENCODED_REGEX.containsMatchIn(host)) {
+                    return@filter false
+                }
+                countEffectiveSubdomains(host) >= 3
             }
             .distinct()
 
@@ -197,16 +216,19 @@ class HeuristicEngine {
 
         authorities.forEach { auth ->
             val host = auth.host.lowercase(Locale.ROOT)
-            if (HostsListParser.isValidIpv4Address(host)) return@forEach
+            if (isAnyLiteralOrObfuscatedIp(host) || PERCENT_ENCODED_REGEX.containsMatchIn(host)) {
+                return@forEach
+            }
 
             val labels = host.split('.').filter { it.isNotEmpty() }
-            if (labels.size < 2) return@forEach
+            val suffixCount = publicSuffixLabelCount(labels)
+            if (labels.size <= suffixCount) return@forEach
 
-            // Inspect all labels except TLD, leading 'www', and Punycode 'xn--' (handled by Rule 1)
-            val candidateLabels = labels.dropLast(1).filter {
+            val nonSuffixLabels = labels.dropLast(suffixCount).filter {
                 it != "www" && !it.startsWith("xn--")
             }
-            for (label in candidateLabels) {
+
+            for (label in nonSuffixLabels) {
                 val cleaned = label.replace("-", "")
                 if (cleaned.length < 10) continue
 
@@ -267,6 +289,29 @@ class HeuristicEngine {
         return entropy
     }
 
+    internal fun countEffectiveSubdomains(host: String): Int {
+        val labels = host.lowercase(Locale.ROOT).split('.').filter { it.isNotEmpty() }
+        val suffixCount = publicSuffixLabelCount(labels)
+        // Subtract public suffix + 1 registrable domain label
+        val nonRegistrable = labels.dropLast((suffixCount + 1).coerceAtMost(labels.size))
+        val withoutWww = if (nonRegistrable.firstOrNull() == "www") {
+            nonRegistrable.drop(1)
+        } else {
+            nonRegistrable
+        }
+        return withoutWww.size
+    }
+
+    private fun publicSuffixLabelCount(labels: List<String>): Int {
+        if (labels.size >= 3) {
+            val lastTwo = "${labels[labels.size - 2]}.${labels[labels.size - 1]}"
+            if (lastTwo in COMPOUND_PUBLIC_SUFFIXES) {
+                return 2
+            }
+        }
+        return 1
+    }
+
     private fun extractUrlsAndDomainTokens(text: String): List<String> {
         val results = LinkedHashSet<String>()
 
@@ -277,12 +322,22 @@ class HeuristicEngine {
         BARE_DOMAIN_REGEX.findAll(text).forEach { match ->
             val candidate = trimTrailingPunctuation(match.value)
             val alreadyCaptured = results.any { it.contains(candidate, ignoreCase = true) }
-            if (!alreadyCaptured && !candidate.contains('@')) {
+            val hasPath = candidate.contains('/')
+            val looksLikeCommonFile = !hasPath && hasExcludedFileExtension(candidate)
+            if (!alreadyCaptured && !candidate.contains('@') && !looksLikeCommonFile) {
                 results += candidate
             }
         }
 
         return results.toList()
+    }
+
+    private fun hasExcludedFileExtension(token: String): Boolean {
+        val lower = token.lowercase(Locale.ROOT)
+        val lastDot = lower.lastIndexOf('.')
+        if (lastDot == -1 || lastDot == lower.length - 1) return false
+        val ext = lower.substring(lastDot + 1)
+        return ext in EXCLUDED_FILE_EXTENSIONS
     }
 
     private fun trimTrailingPunctuation(token: String): String {
@@ -294,8 +349,8 @@ class HeuristicEngine {
     }
 
     private fun parseUrlAuthority(rawUrl: String): UrlAuthority? {
-        val withoutScheme = rawUrl
-            .substringAfter("://", missingDelimiterValue = rawUrl)
+        val hasScheme = rawUrl.contains("://")
+        val withoutScheme = rawUrl.substringAfter("://", missingDelimiterValue = rawUrl)
         val authority = withoutScheme
             .substringBefore('/')
             .substringBefore('?')
@@ -305,9 +360,22 @@ class HeuristicEngine {
         if (authority.isEmpty()) return null
 
         val hasUserInfo = authority.contains('@')
-        val hostAndPort = if (hasUserInfo) authority.substringAfterLast('@') else authority
-        val host = hostAndPort.substringBefore(':').trim()
-        if (host.isEmpty() || !host.contains('.')) return null
+        val hostPortRaw = if (hasUserInfo) authority.substringAfterLast('@') else authority
+
+        val host = if (hostPortRaw.startsWith("[")) {
+            val closingBracket = hostPortRaw.indexOf(']')
+            if (closingBracket <= 1) return null
+            hostPortRaw.substring(0, closingBracket + 1)
+        } else {
+            hostPortRaw.substringBefore(':').trim()
+        }
+
+        if (host.isEmpty()) return null
+
+        val validAuthority = host.contains('.') ||
+            (hasScheme && isAnyLiteralOrObfuscatedIp(host))
+
+        if (!validAuthority) return null
 
         return UrlAuthority(
             rawUrl = rawUrl,
@@ -316,22 +384,88 @@ class HeuristicEngine {
         )
     }
 
-    private fun findConfusableCodepoints(text: String): List<String> {
-        val found = LinkedHashSet<String>()
-        for (ch in text) {
-            val block = Character.UnicodeBlock.of(ch)
-            val isSuspiciousScript = block == Character.UnicodeBlock.CYRILLIC ||
-                block == Character.UnicodeBlock.CYRILLIC_SUPPLEMENTARY ||
-                block == Character.UnicodeBlock.GREEK ||
-                block == Character.UnicodeBlock.ARMENIAN ||
-                block == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS ||
-                block == Character.UnicodeBlock.MATHEMATICAL_ALPHANUMERIC_SYMBOLS
+    private fun isAnyLiteralOrObfuscatedIp(host: String): Boolean {
+        val trimmed = host.trim()
+        if (HostsListParser.isValidIpv4Address(trimmed)) return true
+        if (isBracketedIpv6(trimmed)) return true
+        if (isHexOrOctalOrDecimalIp(trimmed)) return true
+        return false
+    }
 
-            if (isSuspiciousScript) {
-                found += String.format(Locale.US, "U+%04X ('%c')", ch.code, ch)
+    private fun isBracketedIpv6(host: String): Boolean {
+        if (!host.startsWith("[") || !host.endsWith("]")) return false
+        val inner = host.substring(1, host.length - 1)
+        return inner.contains(':') && IPV6_INNER_REGEX.matches(inner)
+    }
+
+    private fun isHexOrOctalOrDecimalIp(host: String): Boolean {
+        if (HEX_32BIT_IP_REGEX.matches(host)) return true
+
+        val decimalVal = host.toLongOrNull()
+        if (decimalVal != null && decimalVal in 0x01000000L..0xFFFFFFFFL) {
+            return true
+        }
+
+        val parts = host.split('.')
+        if (parts.size == 4) {
+            val hasHexOctet = parts.any { it.startsWith("0x", ignoreCase = true) }
+            val hasOctalOctet = parts.any { it.length > 1 && it.startsWith("0") && it.all(Char::isDigit) }
+            if ((hasHexOctet || hasOctalOctet) && parts.all(::isValidIpNotationOctet)) {
+                return true
             }
         }
-        return found.toList()
+        return false
+    }
+
+    private fun isValidIpNotationOctet(part: String): Boolean {
+        return when {
+            part.startsWith("0x", ignoreCase = true) -> {
+                val hex = part.substring(2)
+                hex.isNotEmpty() && hex.length <= 2 && hex.toIntOrNull(16) != null
+            }
+            part.length > 1 && part.startsWith("0") -> {
+                part.toIntOrNull(8) in 0..255
+            }
+            else -> part.toIntOrNull() in 0..255
+        }
+    }
+
+    /**
+     * Detects genuine mixed-script homograph attacks while explicitly allowing
+     * standard Spanish Latin diacritics (á, é, í, ó, ú, ü, ñ).
+     */
+    private fun detectMixedScriptHomograph(text: String): List<String> {
+        var hasLatin = false
+        val confusableFound = LinkedHashSet<String>()
+
+        for (ch in text) {
+            if (!ch.isLetter()) continue
+            val block = Character.UnicodeBlock.of(ch)
+            when (block) {
+                Character.UnicodeBlock.BASIC_LATIN,
+                Character.UnicodeBlock.LATIN_1_SUPPLEMENT,
+                Character.UnicodeBlock.LATIN_EXTENDED_A,
+                Character.UnicodeBlock.LATIN_EXTENDED_B -> {
+                    hasLatin = true
+                }
+                Character.UnicodeBlock.CYRILLIC,
+                Character.UnicodeBlock.CYRILLIC_SUPPLEMENTARY,
+                Character.UnicodeBlock.GREEK,
+                Character.UnicodeBlock.ARMENIAN,
+                Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS,
+                Character.UnicodeBlock.MATHEMATICAL_ALPHANUMERIC_SYMBOLS -> {
+                    confusableFound += String.format(Locale.US, "U+%04X ('%c')", ch.code, ch)
+                }
+            }
+        }
+
+        // Flag when confusable non-Latin characters appear alongside Latin letters
+        // (including mixed-script hostnames like Cyrillic label + Latin TLD)
+        return if (hasLatin && confusableFound.isNotEmpty()) {
+            confusableFound.toList()
+        } else {
+            emptyList()
+        }
     }
 
     private data class UrlAuthority(
@@ -350,14 +484,35 @@ class HeuristicEngine {
 
     companion object {
         private const val LN_2 = 0.6931471805599453
-        private val TRAILING_PUNCTUATION = setOf('.', ',', ';', ':', '!', '?', ')', ']', '"', '\'')
+        private val TRAILING_PUNCTUATION = setOf('.', ',', ';', ':', '!', '?', ')', '"', '\'')
+
+        private val PERCENT_ENCODED_REGEX = Regex("""%[0-9A-Fa-f]{2}""")
+        private val HEX_32BIT_IP_REGEX = Regex("""^0x[0-9A-Fa-f]{1,8}$""")
+        private val IPV6_INNER_REGEX = Regex("""^[0-9A-Fa-f:.]+$""")
 
         private val URL_WITH_SCHEME_REGEX = Regex(
             """(?i)\bhttps?://[^\s<>"']+"""
         )
 
         private val BARE_DOMAIN_REGEX = Regex(
-            """(?i)\b(?:xn--[\p{L}\p{N}-]+|[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63})+)(?:/[^\s<>"']*)?"""
+            """(?i)\b(?:xn--[\p{L}\p{N}-]+|[\p{L}\p{N}%-]{1,63}(?:\.[\p{L}\p{N}%-]{1,63})+)(?:/[^\s<>"']*)?"""
+        )
+
+        private val COMPOUND_PUBLIC_SUFFIXES = setOf(
+            "com.ve", "gob.ve", "org.ve", "edu.ve", "net.ve", "mil.ve", "info.ve", "web.ve", "co.ve",
+            "com.mx", "gob.mx", "org.mx", "edu.mx", "net.mx",
+            "com.ar", "gob.ar", "org.ar", "edu.ar",
+            "com.co", "gov.co", "org.co", "edu.co",
+            "com.es", "gob.es", "org.es", "edu.es",
+            "com.br", "gov.br", "org.br",
+            "co.uk", "org.uk", "gov.uk", "ac.uk"
+        )
+
+        private val EXCLUDED_FILE_EXTENSIONS = setOf(
+            "pdf", "docx", "doc", "xlsx", "xls", "pptx", "ppt",
+            "jpg", "jpeg", "png", "gif", "webp", "svg",
+            "apk", "zip", "rar", "7z", "tar", "gz",
+            "txt", "csv", "json", "xml", "mp3", "mp4", "wav", "exe", "dmg", "iso"
         )
 
         private val KNOWN_SHORTENERS = setOf(
@@ -393,12 +548,12 @@ class HeuristicEngine {
                 )
             ),
             SpanishSmishingRule(
-                title = "Pretexto Bancario o Bloqueo de Cuenta",
+                title = "Pretexto de Bloqueo o Verificación de Cuenta",
                 severity = RiskLevel.MEDIO,
                 points = 25,
-                explanation = "Simula alertas de seguridad bancaria, retención de cuenta o verificación de identidad típicas de campañas de phishing/smishing.",
+                explanation = "Simula alertas de bloqueo, suspensión o verificación urgente de cuenta o tarjeta típicas de campañas de phishing/smishing.",
                 regex = Regex(
-                    """\b(cuenta (?:ha sido )?(?:bloqueada|suspendida|restringida|limitada|desactivada)|verifica(?:r)? tu (?:cuenta|identidad|tarjeta|clave)|actualiza(?:r)? tus datos|actividad sospechosa|inicio de sesi[oó]n no autorizado|banca m[oó]vil|cuenta bancaria|banco)\b""",
+                    """\b((?:tu |su )?cuenta (?:bancaria )?(?:ha sido )?(?:bloqueada|suspendida|restringida|limitada|desactivada)|verifica(?:r)? tu (?:cuenta|identidad|tarjeta|clave)|desbloquea(?:r)? tu (?:cuenta|tarjeta)|actualiza(?:r)? tus datos|actividad sospechosa|inicio de sesi[oó]n no autorizado|acceso no autorizado)\b""",
                     RegexOption.IGNORE_CASE
                 )
             ),
@@ -406,7 +561,7 @@ class HeuristicEngine {
                 title = "Señuelo de Premio, Bono o Paquete Retenido",
                 severity = RiskLevel.MEDIO,
                 points = 25,
-                explanation = "Utiliza recompensas falsas, bonos estatales o falsos avisos aduaneros/postales para provocar clics impulsivos.",
+                explanation = "Utiliza recompensas falsas, bonos o falsos avisos aduaneros/postales para provocar clics impulsivos.",
                 regex = Regex(
                     """\b(ganaste|eres el ganador|has sido seleccionado|reclama tu (?:premio|bono|regalo|reembolso)|bono activo|paquete retenido|arancel pendiente|env[ií]o pendiente)\b""",
                     RegexOption.IGNORE_CASE

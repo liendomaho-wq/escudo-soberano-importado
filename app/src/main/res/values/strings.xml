@@ -30,7 +30,8 @@
     <string name="analizador_clear">Limpiar</string>
     <string name="analizador_analyze">Analizar</string>
     <string name="analizador_shared_badge">RECEPCIÓN AUTOMÁTICA ACTION_SEND</string>
-    <string name="analizador_audit_logged">Evento de riesgo guardado en Room (SecurityEventDao)</string>
+    <string name="analizador_audit_logged">Evento de riesgo guardado en el registro local</string>
+    <string name="analizador_clear_history">Limpiar historial local</string>
     <string name="analizador_clean_verdict">Sin vectores de ingeniería social ni anomalías estructurales detectadas en este análisis local.</string>
     <string name="analizador_empty_state">Pega o comparte un enlace o mensaje hacia Escudo Soberano para ejecutar las 4 reglas heurísticas sin conexión.</string>
     <string name="boveda_title">Bóveda Cifrada</string>
