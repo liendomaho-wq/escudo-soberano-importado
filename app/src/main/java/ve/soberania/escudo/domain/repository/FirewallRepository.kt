@@ -14,6 +14,8 @@ interface FirewallRepository {
     val blockedDomainsCount: Flow<Int>
     val blockedLogsCount: Flow<Int>
     val allowedLogsCount: Flow<Int>
+    val blockedByProfile: Flow<Map<SecurityProfile, Int>>
+    val blockedByVector: Flow<Map<String, Int>>
 
     fun observeRecentBlockedLogs(limit: Int = 50): Flow<List<DnsLogEntity>>
     fun observeRecentAllLogs(limit: Int = 100): Flow<List<DnsLogEntity>>
@@ -28,7 +30,6 @@ interface FirewallRepository {
     suspend fun buildAuditReportSnapshot(
         activeProfile: SecurityProfile,
         whitelistCount: Int,
-        heuristicEventsCount: Int,
-        isOfflineVerified: Boolean
+        heuristicEventsCount: Int
     ): AuditReportData
 }

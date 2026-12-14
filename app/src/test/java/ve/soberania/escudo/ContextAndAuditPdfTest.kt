@@ -3,9 +3,13 @@ package ve.soberania.escudo
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,18 +22,18 @@ import org.robolectric.annotation.Config
 import ve.soberania.escudo.data.local.BlockedDomainEntity
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.data.local.EscudoDatabase
+import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.domain.context.ContextManager
+import ve.soberania.escudo.domain.context.ContextProfileState
 import ve.soberania.escudo.domain.context.DnsPolicyEvaluator
 import ve.soberania.escudo.domain.model.SecurityProfile
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
 import ve.soberania.escudo.domain.report.AuditPdfGenerator
 import ve.soberania.escudo.domain.report.AuditReportData
 import ve.soberania.escudo.domain.report.PdfDocumentWriter
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -58,10 +62,44 @@ class ContextAndAuditPdfTest {
     }
 
     @Test
-    fun publicTransitProfileHardensTldsTelemetryAndElevatesSeverity() {
-        // High-risk TLD not in whitelist -> blocked with ELEVATED severity
+    fun publicTransitProfileAvoidsFalsePositivesAndBlocksAbusiveTldsPunycodeAndDga() {
+        // Commercial TLDs (.shop, .online) and generic stats. subdomain must NOT cause false positives
+        assertTrue(
+            DnsPolicyEvaluator.evaluate(
+                domain = "tienda-segura.shop",
+                profile = SecurityProfile.PUBLIC_TRANSIT,
+                isBlacklisted = false,
+                isWhitelisted = false
+            ).allowed
+        )
+        assertTrue(
+            DnsPolicyEvaluator.evaluate(
+                domain = "banca-digital.online",
+                profile = SecurityProfile.PUBLIC_TRANSIT,
+                isBlacklisted = false,
+                isWhitelisted = false
+            ).allowed
+        )
+        assertTrue(
+            DnsPolicyEvaluator.evaluate(
+                domain = "stats.banco-nacional.com",
+                profile = SecurityProfile.PUBLIC_TRANSIT,
+                isBlacklisted = false,
+                isWhitelisted = false
+            ).allowed
+        )
+        assertTrue(
+            DnsPolicyEvaluator.evaluate(
+                domain = "portal-clientes.mercantilbanco.com",
+                profile = SecurityProfile.PUBLIC_TRANSIT,
+                isBlacklisted = false,
+                isWhitelisted = false
+            ).allowed
+        )
+
+        // Disposable/abusive TLDs (.tk, .zip) -> blocked
         val riskyTld = DnsPolicyEvaluator.evaluate(
-            domain = "portal-descargas.xyz",
+            domain = "portal-pagos.tk",
             profile = SecurityProfile.PUBLIC_TRANSIT,
             isBlacklisted = false,
             isWhitelisted = false
@@ -70,14 +108,42 @@ class ContextAndAuditPdfTest {
         assertEquals(DnsLogEntity.CATEGORY_PUBLIC_TRANSIT, riskyTld.threatCategory)
         assertEquals(DnsLogEntity.SEVERITY_ELEVATED, riskyTld.severity)
 
-        // Same high-risk TLD explicitly verified in local whitelist -> allowed
-        val whitelistedRiskyTld = DnsPolicyEvaluator.evaluate(
-            domain = "portal-descargas.xyz",
+        val zipTld = DnsPolicyEvaluator.evaluate(
+            domain = "comprobante.zip",
+            profile = SecurityProfile.PUBLIC_TRANSIT,
+            isBlacklisted = false,
+            isWhitelisted = false
+        )
+        assertFalse(zipTld.allowed)
+
+        // Same risky TLD explicitly in local whitelist -> allowed
+        val whitelistedRisky = DnsPolicyEvaluator.evaluate(
+            domain = "portal-pagos.tk",
             profile = SecurityProfile.PUBLIC_TRANSIT,
             isBlacklisted = false,
             isWhitelisted = true
         )
-        assertTrue(whitelistedRiskyTld.allowed)
+        assertTrue(whitelistedRisky.allowed)
+
+        // Punycode homograph -> blocked
+        val punycode = DnsPolicyEvaluator.evaluate(
+            domain = "xn--bnco-1qa.com",
+            profile = SecurityProfile.PUBLIC_TRANSIT,
+            isBlacklisted = false,
+            isWhitelisted = false
+        )
+        assertFalse(punycode.allowed)
+        assertEquals(DnsLogEntity.CATEGORY_PHISHING_MALWARE, punycode.threatCategory)
+
+        // High Shannon entropy DGA domain -> blocked
+        val dgaDomain = DnsPolicyEvaluator.evaluate(
+            domain = "xk9q2m7z8p4w1v6b3n.com",
+            profile = SecurityProfile.PUBLIC_TRANSIT,
+            isBlacklisted = false,
+            isWhitelisted = false
+        )
+        assertFalse(dgaDomain.allowed)
+        assertEquals(DnsLogEntity.CATEGORY_PUBLIC_TRANSIT, dgaDomain.threatCategory)
 
         // Elevated telemetry sensitivity in public Wi-Fi
         val telemetryDomain = DnsPolicyEvaluator.evaluate(
@@ -88,16 +154,6 @@ class ContextAndAuditPdfTest {
         )
         assertFalse(telemetryDomain.allowed)
         assertEquals(DnsLogEntity.CATEGORY_TRACKER, telemetryDomain.threatCategory)
-        assertEquals(DnsLogEntity.SEVERITY_ELEVATED, telemetryDomain.severity)
-
-        // Normal unblacklisted domain remains allowed
-        val cleanDomain = DnsPolicyEvaluator.evaluate(
-            domain = "mincyt.gob.ve",
-            profile = SecurityProfile.PUBLIC_TRANSIT,
-            isBlacklisted = false,
-            isWhitelisted = false
-        )
-        assertTrue(cleanDomain.allowed)
     }
 
     @Test
@@ -132,6 +188,52 @@ class ContextAndAuditPdfTest {
     }
 
     @Test
+    fun coldStartProfileStateIsLoadingAndEnforcesFailClosedBlockingUntilLoaded() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EscudoDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefsFile = File(context.filesDir, "test_cold_start_${System.nanoTime()}.preferences_pb")
+
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(produceFile = { prefsFile })
+
+            // Simulate pre-load window before DataStore completes disk read
+            val loadingManager = ContextManager(
+                context = context,
+                blockedDomainDao = database.blockedDomainDao(),
+                whitelistDao = database.whitelistDao(),
+                dataStore = dataStore,
+                autoLoadFromStore = false
+            )
+            loadingManager.addWhitelistDomain("mincyt.gob.ve")
+            assertTrue(loadingManager.profileState.value is ContextProfileState.Loading)
+
+            // Even whitelisted domains MUST be blocked (fail-closed) while state is Loading
+            val duringColdStart = loadingManager.evaluateDnsQuery("mincyt.gob.ve")
+            assertFalse(duringColdStart.allowed)
+            assertEquals(SecurityProfile.TOTAL_ISOLATION, duringColdStart.profile)
+            assertEquals(DnsLogEntity.CATEGORY_TOTAL_ISOLATION, duringColdStart.threatCategory)
+
+            // Persist TOTAL_ISOLATION, then instantiate fresh ContextManager as after reboot
+            loadingManager.setProfile(SecurityProfile.TOTAL_ISOLATION)
+            val rebootedManager = ContextManager(
+                context = context,
+                blockedDomainDao = database.blockedDomainDao(),
+                whitelistDao = database.whitelistDao(),
+                dataStore = dataStore
+            )
+            val loadedProfile = rebootedManager.awaitLoadedProfile()
+            assertEquals(SecurityProfile.TOTAL_ISOLATION, loadedProfile)
+            assertFalse(rebootedManager.evaluateDnsQuery("wikipedia.org").allowed)
+            assertTrue(rebootedManager.evaluateDnsQuery("mincyt.gob.ve").allowed)
+        } finally {
+            database.close()
+            prefsFile.delete()
+        }
+    }
+
+    @Test
     fun contextManagerSwitchesProfilesImmediatelyAndEvaluatesSubdomainsInWhitelist() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.inMemoryDatabaseBuilder(context, EscudoDatabase::class.java)
@@ -157,7 +259,10 @@ class ContextAndAuditPdfTest {
             assertTrue(added.isSuccess)
 
             contextManager.setProfile(SecurityProfile.TOTAL_ISOLATION)
-            assertEquals(SecurityProfile.TOTAL_ISOLATION, contextManager.activeProfile.value)
+            assertEquals(
+                ContextProfileState.Ready(SecurityProfile.TOTAL_ISOLATION),
+                contextManager.profileState.value
+            )
 
             // Subdomain of whitelisted parent domain is allowed in TOTAL_ISOLATION
             val subAllowed = contextManager.evaluateDnsQuery("portal.mincyt.gob.ve")
@@ -170,7 +275,10 @@ class ContextAndAuditPdfTest {
 
             // Switching back to STANDARD immediately allows unlisted clean domains
             contextManager.setProfile(SecurityProfile.STANDARD)
-            assertEquals(SecurityProfile.STANDARD, contextManager.activeProfile.value)
+            assertEquals(
+                ContextProfileState.Ready(SecurityProfile.STANDARD),
+                contextManager.profileState.value
+            )
             val standardAllowed = contextManager.evaluateDnsQuery("noticias.ejemplo.org")
             assertTrue(standardAllowed.allowed)
         } finally {
@@ -178,6 +286,106 @@ class ContextAndAuditPdfTest {
             prefsFile.delete()
         }
     }
+
+    @Test
+    fun auditReportSnapshotExcludesTimeoutMatchesScreenParityAndChronologicalAscendingOrder() =
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val database = Room.inMemoryDatabaseBuilder(context, EscudoDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+
+            try {
+                val dao = database.dnsLogDao()
+                dao.insertLog(
+                    DnsLogEntity(
+                        domain = "segundo-bloqueo.tk",
+                        queryType = "A",
+                        action = DnsLogEntity.ACTION_BLOCKED,
+                        upstreamDns = "NXDOMAIN_LOCAL",
+                        timestampEpochMs = 2_000L,
+                        activeProfile = SecurityProfile.PUBLIC_TRANSIT.codeName,
+                        threatCategory = DnsLogEntity.CATEGORY_PUBLIC_TRANSIT,
+                        severity = DnsLogEntity.SEVERITY_ELEVATED
+                    )
+                )
+                dao.insertLog(
+                    DnsLogEntity(
+                        domain = "primer-bloqueo.example",
+                        queryType = "A",
+                        action = DnsLogEntity.ACTION_BLOCKED,
+                        upstreamDns = "NXDOMAIN_LOCAL",
+                        timestampEpochMs = 1_000L,
+                        activeProfile = SecurityProfile.STANDARD.codeName,
+                        threatCategory = DnsLogEntity.CATEGORY_BLACKLIST,
+                        severity = DnsLogEntity.SEVERITY_MEDIUM
+                    )
+                )
+                dao.insertLog(
+                    DnsLogEntity(
+                        domain = "tercer-bloqueo.org",
+                        queryType = "A",
+                        action = DnsLogEntity.ACTION_BLOCKED,
+                        upstreamDns = "NXDOMAIN_LOCAL",
+                        timestampEpochMs = 3_000L,
+                        activeProfile = SecurityProfile.TOTAL_ISOLATION.codeName,
+                        threatCategory = DnsLogEntity.CATEGORY_TOTAL_ISOLATION,
+                        severity = DnsLogEntity.SEVERITY_CRITICAL
+                    )
+                )
+                dao.insertLog(
+                    DnsLogEntity(
+                        domain = "ivss.gob.ve",
+                        queryType = "A",
+                        action = DnsLogEntity.ACTION_ALLOWED,
+                        upstreamDns = "9.9.9.9",
+                        timestampEpochMs = 3_500L
+                    )
+                )
+                // TIMEOUT must NOT skew analyzed query totals on either Screen or PDF
+                dao.insertLog(
+                    DnsLogEntity(
+                        domain = "sin-respuesta.net",
+                        queryType = "A",
+                        action = DnsLogEntity.ACTION_TIMEOUT,
+                        upstreamDns = "9.9.9.9",
+                        timestampEpochMs = 4_000L
+                    )
+                )
+
+                val repo = OfflineFirewallRepository(
+                    context = context,
+                    blockedDomainDao = database.blockedDomainDao(),
+                    dnsLogDao = dao
+                )
+
+                val screenBlocked = repo.blockedLogsCount.first()
+                val screenAllowed = repo.allowedLogsCount.first()
+                val screenByProfile = repo.blockedByProfile.first()
+                val screenByVector = repo.blockedByVector.first()
+
+                val snapshot = repo.buildAuditReportSnapshot(
+                    activeProfile = SecurityProfile.PUBLIC_TRANSIT,
+                    whitelistCount = 2,
+                    heuristicEventsCount = 1
+                )
+
+                assertEquals(3, snapshot.blockedQueries)
+                assertEquals(1, snapshot.allowedQueries)
+                assertEquals(screenBlocked + screenAllowed, snapshot.totalQueriesAnalyzed)
+                assertEquals(4, snapshot.totalQueriesAnalyzed)
+                assertEquals(screenByProfile, snapshot.blockedByProfile)
+                assertEquals(screenByVector, snapshot.blockedByVector)
+
+                // Strictly ascending chronological order: oldest -> newest
+                assertEquals(
+                    listOf("primer-bloqueo.example", "segundo-bloqueo.tk", "tercer-bloqueo.org"),
+                    snapshot.blockedIncidents.map { it.domain }
+                )
+            } finally {
+                database.close()
+            }
+        }
 
     @Test
     fun migration3To4AddsWhitelistAndDnsLogContextColumnsPreservingExistingData() = runBlocking {
@@ -312,17 +520,18 @@ class ContextAndAuditPdfTest {
     }
 
     @Test
-    fun auditPdfGeneratorProducesMultiPagePdfWithDeterministicSha256() {
+    fun auditPdfGeneratorComputesRealSha256OverFinalBytesAndRendersAscendingChronology() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val createdWriters = mutableListOf<TestCanvasPdfWriter>()
         val generator = AuditPdfGenerator(context) {
             TestCanvasPdfWriter().also { createdWriters.add(it) }
         }
 
-        val incidents = (1..48).map { idx ->
+        // Deliberately supply descending order to verify AuditPdfGenerator sorts ascending
+        val incidentsDesc = (48 downTo 1).map { idx ->
             DnsLogEntity(
                 id = idx.toLong(),
-                domain = "telemetry-$idx.suspicious.xyz",
+                domain = "telemetry-$idx.suspicious.tk",
                 queryType = "A",
                 action = DnsLogEntity.ACTION_BLOCKED,
                 upstreamDns = "NXDOMAIN_LOCAL",
@@ -344,61 +553,74 @@ class ContextAndAuditPdfTest {
         val data = AuditReportData(
             generatedAtEpochMs = 1_734_001_000_000L,
             activeProfile = SecurityProfile.PUBLIC_TRANSIT,
-            totalQueriesAnalyzed = 120,
-            allowedQueries = 72,
-            blockedQueries = 48,
+            totalQueriesAnalyzed = 220,
+            allowedQueries = 120,
+            blockedQueries = 100, // Subset scenario: 48 exported of 100 total
             blacklistDomainCount = 1500,
             whitelistDomainCount = 4,
             heuristicEventsCount = 3,
             blockedByProfile = mapOf(
-                SecurityProfile.PUBLIC_TRANSIT to 24,
-                SecurityProfile.TOTAL_ISOLATION to 24
+                SecurityProfile.PUBLIC_TRANSIT to 50,
+                SecurityProfile.TOTAL_ISOLATION to 50
             ),
             blockedByVector = mapOf(
-                DnsLogEntity.CATEGORY_PUBLIC_TRANSIT to 24,
-                DnsLogEntity.CATEGORY_TOTAL_ISOLATION to 24
+                DnsLogEntity.CATEGORY_PUBLIC_TRANSIT to 50,
+                DnsLogEntity.CATEGORY_TOTAL_ISOLATION to 50
             ),
-            blockedIncidents = incidents
+            blockedIncidents = incidentsDesc,
+            networkStatusLabel = "Sin conexión de red / Modo Avión",
+            firewallActive = true
         )
-
-        val plan = generator.buildPaginationPlan(data)
-        assertTrue(plan.size >= 2)
-        assertTrue(plan.first().includeExecutiveSummary)
-        assertTrue(plan.last().includeFinalIntegritySeal)
-        assertEquals(incidents.size, plan.sumOf { it.incidents.size })
 
         val out1 = ByteArrayOutputStream()
         val result1 = generator.generatePdfToStream(data, out1)
         val pdfBytes1 = out1.toByteArray()
 
         assertTrue(pdfBytes1.size > 500)
-        val header = String(pdfBytes1, 0, 5, Charsets.US_ASCII)
-        assertEquals("%PDF-", header)
-        assertEquals(plan.size, result1.pageCount)
-        assertEquals(64, result1.sha256Hex.length)
+        assertEquals("%PDF-", String(pdfBytes1, 0, 5, Charsets.US_ASCII))
+        assertEquals(pdfBytes1.size, result1.byteCount)
+
+        // Exact external SHA-256 verification over actual PDF file bytes
+        val expectedSha256 = MessageDigest.getInstance("SHA-256")
+            .digest(pdfBytes1)
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        assertEquals(expectedSha256, result1.sha256Hex)
+
         val writer1 = createdWriters.first()
         assertTrue(writer1.closed)
-        assertEquals(plan.size, writer1.pageLines.size)
-        assertTrue(writer1.pageLines.first().any { it.contains("Página 1 de ${plan.size}") })
-        assertTrue(writer1.pageLines.last().any { it.contains("Página ${plan.size} de ${plan.size}") })
-        assertTrue(writer1.pageLines.last().any { it.contains(result1.sha256Hex) })
+        val allText = writer1.pageLines.flatten().joinToString("\n")
 
-        // Identical input produces identical SHA-256 verification digest
+        // Verify factual metadata & absence of unverifiable institutional claims
+        assertTrue(allText.contains("REPORTE GENERADO LOCALMENTE POR EL MOTOR DE AUDITORÍA DE ESCUDO SOBERANO"))
+        assertTrue(allText.contains("Sin conexión de red / Modo Avión"))
+        assertTrue(allText.contains("Cortafuegos VPN: Activo"))
+        assertTrue(allText.contains("Últimos 48 de 100 eventos"))
+        assertFalse(allText.contains("RESPALDO INSTITUCIONAL"))
+        assertFalse(allText.contains("ZERO TELEMETRY"))
+
+        // Chronological ascending check: telemetry-1 appears before telemetry-48
+        val firstPageText = writer1.pageLines.first().joinToString("\n")
+        val lastPageText = writer1.pageLines.last().joinToString("\n")
+        assertTrue(firstPageText.contains("telemetry-1.suspicious.tk"))
+        assertTrue(lastPageText.contains("telemetry-48.suspicious.tk"))
+        assertTrue(firstPageText.contains("Página 1 de ${result1.pageCount}"))
+        assertTrue(lastPageText.contains("Página ${result1.pageCount} de ${result1.pageCount}"))
+
+        // Modifying a single metric changes the final PDF bytes and invalidates SHA-256
+        val tamperedData = data.copy(blockedQueries = 101)
         val out2 = ByteArrayOutputStream()
-        val result2 = generator.generatePdfToStream(data, out2)
-        assertEquals(result1.sha256Hex, result2.sha256Hex)
-
-        // Modifying a single metric invalidates the SHA-256 digest
-        val tamperedData = data.copy(blockedQueries = 49)
-        val out3 = ByteArrayOutputStream()
-        val result3 = generator.generatePdfToStream(tamperedData, out3)
-        assertNotEquals(result1.sha256Hex, result3.sha256Hex)
+        val result2 = generator.generatePdfToStream(tamperedData, out2)
+        assertNotEquals(result1.sha256Hex, result2.sha256Hex)
     }
 
     @Test
-    fun generatesShareablePdfViaFileProviderInCacheReportsDir() {
+    fun generatesShareablePdfViaFileProviderAndPurgesStaleCachedReports() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val generator = AuditPdfGenerator(context) { TestCanvasPdfWriter() }
+        val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+        val staleFile = File(reportsDir, "stale_previous_report.pdf").apply { writeText("old") }
+        assertTrue(staleFile.exists())
+
         val data = AuditReportData(
             generatedAtEpochMs = 1_734_002_000_000L,
             activeProfile = SecurityProfile.STANDARD,
@@ -431,5 +653,11 @@ class ContextAndAuditPdfTest {
         assertTrue(uri.toString().contains("fileprovider"))
         assertEquals(1, pdfResult.pageCount)
         assertEquals(64, pdfResult.sha256Hex.length)
+        assertFalse(staleFile.exists())
+        assertEquals(1, reportsDir.listFiles()?.count { it.isFile })
+
+        // Session cleanup deletes cached temporary report
+        generator.clearCachedReports()
+        assertEquals(0, reportsDir.listFiles()?.count { it.isFile })
     }
 }

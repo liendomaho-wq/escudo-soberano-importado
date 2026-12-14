@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import ve.soberania.escudo.data.local.BlockedDomainDao
 import ve.soberania.escudo.data.local.BlockedDomainEntity
@@ -14,6 +15,9 @@ import ve.soberania.escudo.data.local.DnsLogDao
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.HostsListParser
 import ve.soberania.escudo.domain.model.FirewallStatus
+import ve.soberania.escudo.domain.model.SecurityProfile
+import ve.soberania.escudo.domain.report.AuditPdfGenerator
+import ve.soberania.escudo.domain.report.AuditReportData
 import ve.soberania.escudo.domain.repository.FirewallRepository
 import ve.soberania.escudo.service.VpnFirewallService
 import java.io.BufferedWriter
@@ -37,6 +41,21 @@ class OfflineFirewallRepository(
     override val blockedDomainsCount: Flow<Int> = blockedDomainDao.observeCount()
     override val blockedLogsCount: Flow<Int> = dnsLogDao.observeBlockedCount()
     override val allowedLogsCount: Flow<Int> = dnsLogDao.observeAllowedCount()
+
+    override val blockedByProfile: Flow<Map<SecurityProfile, Int>> =
+        dnsLogDao.observeBlockedCountByProfile().map { rows ->
+            val result = LinkedHashMap<SecurityProfile, Int>()
+            rows.forEach { row ->
+                val profile = SecurityProfile.fromCodeName(row.groupKey)
+                result[profile] = (result[profile] ?: 0) + row.count
+            }
+            result
+        }
+
+    override val blockedByVector: Flow<Map<String, Int>> =
+        dnsLogDao.observeBlockedCountByVector().map { rows ->
+            rows.associate { it.groupKey to it.count }
+        }
 
     override fun observeRecentBlockedLogs(limit: Int): Flow<List<DnsLogEntity>> {
         return dnsLogDao.observeRecentBlockedLogs(limit)
@@ -141,24 +160,30 @@ class OfflineFirewallRepository(
     }
 
     override suspend fun buildAuditReportSnapshot(
-        activeProfile: ve.soberania.escudo.domain.model.SecurityProfile,
+        activeProfile: SecurityProfile,
         whitelistCount: Int,
-        heuristicEventsCount: Int,
-        isOfflineVerified: Boolean
-    ): ve.soberania.escudo.domain.report.AuditReportData = withContext(Dispatchers.IO) {
-        val totalQueries = dnsLogDao.getTotalLogsCountSnapshot()
+        heuristicEventsCount: Int
+    ): AuditReportData = withContext(Dispatchers.IO) {
         val blockedCount = dnsLogDao.getBlockedLogsCountSnapshot()
         val allowedCount = dnsLogDao.getAllowedLogsCountSnapshot()
+        // Mismo criterio que AuditoriaScreen: total analizado excluye TIMEOUT para mantener paridad exacta
+        val totalQueries = blockedCount + allowedCount
         val blacklistCount = blockedDomainDao.getCountSnapshot()
-        val blockedIncidents = dnsLogDao.getBlockedLogsSnapshot(limit = 500)
 
-        val byProfile = blockedIncidents.groupingBy {
-            ve.soberania.escudo.domain.model.SecurityProfile.fromCodeName(it.activeProfile)
-        }.eachCount()
+        val recentBlockedDesc = dnsLogDao.getBlockedLogsSnapshot(limit = MAX_EXPORTED_BLOCKED_LOGS)
+        // Bitácora forense en orden estrictamente cronológico ascendente dentro del rango exportado
+        val blockedIncidentsAsc = recentBlockedDesc.sortedWith(
+            compareBy<DnsLogEntity> { it.timestampEpochMs }.thenBy { it.id }
+        )
 
-        val byVector = blockedIncidents.groupingBy { it.threatCategory }.eachCount()
+        val byProfile = LinkedHashMap<SecurityProfile, Int>()
+        dnsLogDao.getBlockedCountByProfileSnapshot().forEach { row ->
+            val profile = SecurityProfile.fromCodeName(row.groupKey)
+            byProfile[profile] = (byProfile[profile] ?: 0) + row.count
+        }
+        val byVector = dnsLogDao.getBlockedCountByVectorSnapshot().associate { it.groupKey to it.count }
 
-        ve.soberania.escudo.domain.report.AuditReportData(
+        AuditReportData(
             generatedAtEpochMs = System.currentTimeMillis(),
             activeProfile = activeProfile,
             totalQueriesAnalyzed = totalQueries,
@@ -169,8 +194,9 @@ class OfflineFirewallRepository(
             heuristicEventsCount = heuristicEventsCount,
             blockedByProfile = byProfile,
             blockedByVector = byVector,
-            blockedIncidents = blockedIncidents,
-            isOfflineVerified = isOfflineVerified
+            blockedIncidents = blockedIncidentsAsc,
+            networkStatusLabel = AuditPdfGenerator.inspectLiveNetworkState(appContext),
+            firewallActive = VpnFirewallService.firewallStatus.value == FirewallStatus.ACTIVE
         )
     }
 
@@ -186,5 +212,6 @@ class OfflineFirewallRepository(
         const val KEY_UPSTREAM_DNS = "upstream_dns_ipv4"
         const val DEFAULT_UPSTREAM_DNS = "9.9.9.9"
         const val BATCH_SIZE = 500
+        const val MAX_EXPORTED_BLOCKED_LOGS = 500
     }
 }

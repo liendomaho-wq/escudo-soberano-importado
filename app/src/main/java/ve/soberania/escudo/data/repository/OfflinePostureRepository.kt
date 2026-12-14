@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import ve.soberania.escudo.data.local.SecurityEventDao
 import ve.soberania.escudo.data.local.SecurityEventEntity
 import ve.soberania.escudo.domain.context.ContextManager
+import ve.soberania.escudo.domain.context.ContextProfileState
 import ve.soberania.escudo.domain.model.SystemPosture
 import ve.soberania.escudo.domain.repository.PostureRepository
 import ve.soberania.escudo.security.DeviceSecurityProbe
@@ -31,14 +32,18 @@ class OfflinePostureRepository(
         VpnFirewallService.firewallStatus,
         hardwareCapabilities,
         securityEventDao.observeEventCount(),
-        contextManager.activeProfile
-    ) { vpnStatus, hardware, eventCount, profile ->
+        contextManager.profileState
+    ) { vpnStatus, hardware, eventCount, profileState ->
+        val profileName = when (profileState) {
+            ContextProfileState.Loading -> "Cargando perfil..."
+            is ContextProfileState.Ready -> profileState.profile.displayName
+        }
         SystemPosture(
             firewallStatus = vpnStatus,
             isOfflineVerified = true,
             isBiometricStrongReady = hardware.isBiometricStrongAvailable,
             isHardwareKeystoreReady = hardware.isAndroidKeystoreAvailable,
-            activeProfileName = profile.displayName,
+            activeProfileName = profileName,
             auditEventsCount = eventCount
         )
     }

@@ -20,15 +20,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import ve.soberania.escudo.EscudoSoberanoApp
 import ve.soberania.escudo.MainActivity
 import ve.soberania.escudo.R
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.HostsListParser
+import ve.soberania.escudo.domain.context.ContextProfileState
 import ve.soberania.escudo.domain.context.DnsPolicyDecision
 import ve.soberania.escudo.domain.model.FirewallStatus
 import ve.soberania.escudo.domain.model.SecurityProfile
@@ -76,6 +79,14 @@ class VpnFirewallService : VpnService() {
                 if (!extraDns.isNullOrBlank() && HostsListParser.isValidIpv4Address(extraDns)) {
                     activeUpstreamDns.set(extraDns.trim())
                 }
+                val contextManager = (applicationContext as EscudoSoberanoApp).container.contextManager
+                // Espera breve para confirmar el perfil real guardado en disco antes de abrir el túnel;
+                // si aún estuviera cargando, evaluateDnsQuery aplica fail-closed (Aislamiento Total).
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(PROFILE_LOAD_WAIT_MS) {
+                        contextManager.awaitLoadedProfile()
+                    }
+                }
                 startForegroundWithStatus()
                 observeActiveProfileUpdates()
                 startTunnelAndPacketLoop()
@@ -105,10 +116,10 @@ class VpnFirewallService : VpnService() {
         profileObserverJob?.cancel()
         val contextManager = (applicationContext as EscudoSoberanoApp).container.contextManager
         profileObserverJob = serviceScope.launch {
-            contextManager.activeProfile.collect { profile ->
-                if (_firewallStatus.value == FirewallStatus.ACTIVE) {
+            contextManager.profileState.collect { state ->
+                if (_firewallStatus.value == FirewallStatus.ACTIVE && state is ContextProfileState.Ready) {
                     val manager = getSystemService(NotificationManager::class.java)
-                    manager?.notify(NOTIFICATION_ID, buildStatusNotification(profile))
+                    manager?.notify(NOTIFICATION_ID, buildStatusNotification(state.profile))
                 }
             }
         }
@@ -301,8 +312,10 @@ class VpnFirewallService : VpnService() {
     }
 
     private fun startForegroundWithStatus() {
-        val currentProfile = (applicationContext as EscudoSoberanoApp)
-            .container.contextManager.activeProfile.value
+        val state = (applicationContext as EscudoSoberanoApp)
+            .container.contextManager.profileState.value
+        val currentProfile = (state as? ContextProfileState.Ready)?.profile
+            ?: SecurityProfile.TOTAL_ISOLATION
         val notification = buildStatusNotification(currentProfile)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -366,6 +379,7 @@ class VpnFirewallService : VpnService() {
         private const val DNS_MAX_UDP_PAYLOAD = 4096
         private const val DNS_PORT = 53
         private const val UPSTREAM_TIMEOUT_MS = 2500
+        private const val PROFILE_LOAD_WAIT_MS = 1500L
         private const val MAX_CONCURRENT_DNS_QUERIES = 32
         private const val LOG_PRUNE_INTERVAL = 100
         private const val MAX_STORED_LOGS = 1000

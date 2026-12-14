@@ -3,6 +3,7 @@ package ve.soberania.escudo.domain.context
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.model.SecurityProfile
 import java.util.Locale
+import kotlin.math.log2
 
 data class DnsPolicyDecision(
     val allowed: Boolean,
@@ -14,10 +15,9 @@ data class DnsPolicyDecision(
 
 object DnsPolicyEvaluator {
 
+    // TLDs gratuitos/desechables o de extensión de archivo frecuentemente abusados en phishing y malware
     private val HIGH_RISK_TLDS = setOf(
-        "zip", "mov", "top", "xyz", "click", "link", "tk", "ml", "ga", "cf", "gq",
-        "work", "loan", "buzz", "icu", "cam", "rest", "cfd", "sbs", "shop", "club",
-        "online", "site", "monster", "quest"
+        "tk", "ml", "ga", "cf", "gq", "zip", "mov"
     )
 
     private val PHISHING_KEYWORDS = listOf(
@@ -26,10 +26,9 @@ object DnsPolicyEvaluator {
     )
 
     private val TRACKER_KEYWORDS = listOf(
-        "ads.", "adservice", "adsystem", "analytics", "telemetry", "metrics",
-        "pixel", "tracker", "tracking", "beacon", "doubleclick", "crashlytics",
-        "appsflyer", "adjust", "branch.io", "mixpanel", "segment.", "amplitude",
-        "fingerprint", "collect.", "logs.", "stats."
+        "ads.", "adservice", "adsystem", "analytics", "telemetry", "metrics.",
+        "pixel.", "tracker.", "tracking.", "beacon.", "doubleclick", "crashlytics",
+        "appsflyer", "adjust.", "branch.io", "mixpanel", "amplitude", "fingerprint"
     )
 
     fun evaluate(
@@ -84,12 +83,19 @@ object DnsPolicyEvaluator {
                         severity = DnsLogEntity.SEVERITY_INFO,
                         reason = "Dominio verificado en Lista Blanca local."
                     )
+                    isPunycodeHomograph(normalized) -> DnsPolicyDecision(
+                        allowed = false,
+                        profile = profile,
+                        threatCategory = DnsLogEntity.CATEGORY_PHISHING_MALWARE,
+                        severity = DnsLogEntity.SEVERITY_ELEVATED,
+                        reason = "Ataque homográfico Punycode (xn--) bloqueado en Red Pública."
+                    )
                     isHighRiskTld(normalized) -> DnsPolicyDecision(
                         allowed = false,
                         profile = profile,
                         threatCategory = DnsLogEntity.CATEGORY_PUBLIC_TRANSIT,
                         severity = DnsLogEntity.SEVERITY_ELEVATED,
-                        reason = "TLD de alto riesgo bloqueado en modo Tránsito / Red Pública."
+                        reason = "TLD de abuso gratuito o riesgoso bloqueado en Red Pública."
                     )
                     isTelemetryOrTrackerPattern(normalized) -> DnsPolicyDecision(
                         allowed = false,
@@ -98,12 +104,12 @@ object DnsPolicyEvaluator {
                         severity = DnsLogEntity.SEVERITY_ELEVATED,
                         reason = "Telemetría o rastreador bloqueado por sensibilidad elevada."
                     )
-                    isUnverifiedSuspiciousStructure(normalized) -> DnsPolicyDecision(
+                    isHighEntropyDgaDomain(normalized) -> DnsPolicyDecision(
                         allowed = false,
                         profile = profile,
                         threatCategory = DnsLogEntity.CATEGORY_PUBLIC_TRANSIT,
                         severity = DnsLogEntity.SEVERITY_ELEVATED,
-                        reason = "Dominio no verificado o estructuralmente anómalo bloqueado."
+                        reason = "Dominio anómalo con alta entropía de Shannon (DGA) bloqueado."
                     )
                     else -> DnsPolicyDecision(
                         allowed = true,
@@ -152,6 +158,10 @@ object DnsPolicyEvaluator {
         return DnsLogEntity.CATEGORY_BLACKLIST
     }
 
+    fun isPunycodeHomograph(normalizedDomain: String): Boolean {
+        return normalizedDomain.startsWith("xn--") || normalizedDomain.contains(".xn--")
+    }
+
     fun isHighRiskTld(normalizedDomain: String): Boolean {
         val tld = normalizedDomain.substringAfterLast('.', missingDelimiterValue = "")
         return tld in HIGH_RISK_TLDS
@@ -163,19 +173,29 @@ object DnsPolicyEvaluator {
         }
     }
 
-    fun isUnverifiedSuspiciousStructure(normalizedDomain: String): Boolean {
-        if (normalizedDomain.startsWith("xn--") || normalizedDomain.contains(".xn--")) {
-            return true
-        }
+    fun isHighEntropyDgaDomain(normalizedDomain: String): Boolean {
         val labels = normalizedDomain.split('.').filter { it.isNotEmpty() }
-        if (labels.size >= 5) {
-            return true
+        if (labels.size < 2) return false
+        val inspectableLabels = labels.dropLast(1)
+        return inspectableLabels.any { label ->
+            val clean = label.replace("-", "")
+            if (clean.length < 14) return@any false
+            val entropy = computeShannonEntropy(clean)
+            val hasDigits = clean.any { it.isDigit() }
+            (hasDigits && entropy >= 3.6) || (clean.length >= 18 && entropy >= 3.85)
         }
-        val longestLabel = labels.maxByOrNull { it.length }.orEmpty()
-        val digitCount = longestLabel.count { it.isDigit() }
-        if (longestLabel.length >= 26 && digitCount >= 6) {
-            return true
+    }
+
+    fun computeShannonEntropy(text: String): Double {
+        if (text.isEmpty()) return 0.0
+        val counts = HashMap<Char, Int>()
+        text.forEach { ch -> counts[ch] = (counts[ch] ?: 0) + 1 }
+        val len = text.length.toDouble()
+        var entropy = 0.0
+        counts.values.forEach { count ->
+            val p = count / len
+            entropy -= p * log2(p)
         }
-        return false
+        return entropy
     }
 }

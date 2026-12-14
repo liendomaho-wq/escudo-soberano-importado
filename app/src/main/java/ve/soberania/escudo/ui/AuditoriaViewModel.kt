@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.data.local.WhitelistEntity
 import ve.soberania.escudo.domain.context.ContextManager
+import ve.soberania.escudo.domain.context.ContextProfileState
 import ve.soberania.escudo.domain.model.SecurityProfile
 import ve.soberania.escudo.domain.model.SystemPosture
 import ve.soberania.escudo.domain.report.AuditPdfGenerator
@@ -25,6 +26,7 @@ import java.util.Locale
 
 data class AuditoriaUiState(
     val activeProfile: SecurityProfile = SecurityProfile.STANDARD,
+    val isProfileLoading: Boolean = true,
     val whitelistDomains: List<WhitelistEntity> = emptyList(),
     val filteredWhitelist: List<WhitelistEntity> = emptyList(),
     val whitelistInput: String = "",
@@ -34,7 +36,6 @@ data class AuditoriaUiState(
     val allowedQueriesCount: Int = 0,
     val blacklistCount: Int = 0,
     val heuristicEventsCount: Int = 0,
-    val isOfflineVerified: Boolean = true,
     val recentBlockedLogs: List<DnsLogEntity> = emptyList(),
     val blockedByProfile: Map<SecurityProfile, Int> = emptyMap(),
     val blockedByVector: Map<String, Int> = emptyMap(),
@@ -42,6 +43,7 @@ data class AuditoriaUiState(
     val lastGeneratedSha256: String? = null,
     val lastGeneratedPageCount: Int = 0,
     val pendingSharePdfUri: Uri? = null,
+    val pendingDeleteWhitelistDomain: String? = null,
     val isClearLogsConfirmationOpen: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
@@ -55,6 +57,11 @@ private data class AuditMetricsBundle(
     val posture: SystemPosture
 )
 
+private data class AuditBreakdownBundle(
+    val byProfile: Map<SecurityProfile, Int>,
+    val byVector: Map<String, Int>
+)
+
 private data class AuditoriaSessionState(
     val whitelistInput: String = "",
     val whitelistSearchQuery: String = "",
@@ -62,6 +69,7 @@ private data class AuditoriaSessionState(
     val lastGeneratedSha256: String? = null,
     val lastGeneratedPageCount: Int = 0,
     val pendingSharePdfUri: Uri? = null,
+    val pendingDeleteWhitelistDomain: String? = null,
     val isClearLogsConfirmationOpen: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
@@ -92,19 +100,36 @@ class AuditoriaViewModel(
         )
     }
 
+    private val breakdownFlow = combine(
+        firewallRepository.blockedByProfile,
+        firewallRepository.blockedByVector
+    ) { byProfile, byVector ->
+        AuditBreakdownBundle(
+            byProfile = byProfile,
+            byVector = byVector
+        )
+    }
+
     private val contextFlow = combine(
-        contextManager.activeProfile,
+        contextManager.profileState,
         contextManager.whitelistDomains
-    ) { profile, whitelist ->
-        profile to whitelist
+    ) { profileState, whitelist ->
+        profileState to whitelist
     }
 
     val uiState: StateFlow<AuditoriaUiState> = combine(
         metricsFlow,
+        breakdownFlow,
         contextFlow,
         sessionState
-    ) { metrics, contextPair, session ->
-        val (profile, whitelist) = contextPair
+    ) { metrics, breakdown, contextPair, session ->
+        val (profileState, whitelist) = contextPair
+        val isProfileLoading = profileState is ContextProfileState.Loading
+        val resolvedProfile = when (profileState) {
+            ContextProfileState.Loading -> SecurityProfile.TOTAL_ISOLATION
+            is ContextProfileState.Ready -> profileState.profile
+        }
+
         val search = session.whitelistSearchQuery.trim().lowercase(Locale.US)
         val filtered = if (search.isEmpty()) {
             whitelist
@@ -115,31 +140,27 @@ class AuditoriaViewModel(
             }
         }
 
-        val byProfile = metrics.recentBlockedLogs.groupingBy {
-            SecurityProfile.fromCodeName(it.activeProfile)
-        }.eachCount()
-
-        val byVector = metrics.recentBlockedLogs.groupingBy { it.threatCategory }.eachCount()
-
         AuditoriaUiState(
-            activeProfile = profile,
+            activeProfile = resolvedProfile,
+            isProfileLoading = isProfileLoading,
             whitelistDomains = whitelist,
             filteredWhitelist = filtered,
             whitelistInput = session.whitelistInput,
             whitelistSearchQuery = session.whitelistSearchQuery,
+            // Paridad exacta con AuditReportData: suma BLOCKED + ALLOWED (excluye TIMEOUT)
             totalAnalyzedQueries = metrics.blockedCount + metrics.allowedCount,
             blockedQueriesCount = metrics.blockedCount,
             allowedQueriesCount = metrics.allowedCount,
             blacklistCount = metrics.blacklistCount,
             heuristicEventsCount = metrics.posture.auditEventsCount,
-            isOfflineVerified = metrics.posture.isOfflineVerified,
             recentBlockedLogs = metrics.recentBlockedLogs,
-            blockedByProfile = byProfile,
-            blockedByVector = byVector,
+            blockedByProfile = breakdown.byProfile,
+            blockedByVector = breakdown.byVector,
             isExportingPdf = session.isExportingPdf,
             lastGeneratedSha256 = session.lastGeneratedSha256,
             lastGeneratedPageCount = session.lastGeneratedPageCount,
             pendingSharePdfUri = session.pendingSharePdfUri,
+            pendingDeleteWhitelistDomain = session.pendingDeleteWhitelistDomain,
             isClearLogsConfirmationOpen = session.isClearLogsConfirmationOpen,
             statusMessage = session.statusMessage,
             errorMessage = session.errorMessage
@@ -192,11 +213,21 @@ class AuditoriaViewModel(
         }
     }
 
-    fun removeWhitelistDomain(domain: String) {
+    fun requestRemoveWhitelistDomain(domain: String) {
+        sessionState.update { it.copy(pendingDeleteWhitelistDomain = domain) }
+    }
+
+    fun dismissRemoveWhitelistConfirmation() {
+        sessionState.update { it.copy(pendingDeleteWhitelistDomain = null) }
+    }
+
+    fun confirmRemoveWhitelistDomain() {
+        val targetDomain = sessionState.value.pendingDeleteWhitelistDomain ?: return
         viewModelScope.launch {
-            contextManager.removeWhitelistDomain(domain)
+            sessionState.update { it.copy(pendingDeleteWhitelistDomain = null) }
+            contextManager.removeWhitelistDomain(targetDomain)
             sessionState.update {
-                it.copy(statusMessage = "Dominio eliminado de Lista Blanca: $domain")
+                it.copy(statusMessage = "Dominio eliminado de Lista Blanca: $targetDomain")
             }
         }
     }
@@ -207,11 +238,11 @@ class AuditoriaViewModel(
                 it.copy(isExportingPdf = true, errorMessage = null, statusMessage = null)
             }
             val currentState = uiState.value
+            val activeProfile = contextManager.awaitLoadedProfile()
             val reportData = firewallRepository.buildAuditReportSnapshot(
-                activeProfile = currentState.activeProfile,
+                activeProfile = activeProfile,
                 whitelistCount = currentState.whitelistDomains.size,
-                heuristicEventsCount = currentState.heuristicEventsCount,
-                isOfflineVerified = currentState.isOfflineVerified
+                heuristicEventsCount = currentState.heuristicEventsCount
             )
             val result = withContext(Dispatchers.IO) {
                 auditPdfGenerator.exportToUri(uri, reportData)
@@ -245,11 +276,11 @@ class AuditoriaViewModel(
                 it.copy(isExportingPdf = true, errorMessage = null, statusMessage = null)
             }
             val currentState = uiState.value
+            val activeProfile = contextManager.awaitLoadedProfile()
             val reportData = firewallRepository.buildAuditReportSnapshot(
-                activeProfile = currentState.activeProfile,
+                activeProfile = activeProfile,
                 whitelistCount = currentState.whitelistDomains.size,
-                heuristicEventsCount = currentState.heuristicEventsCount,
-                isOfflineVerified = currentState.isOfflineVerified
+                heuristicEventsCount = currentState.heuristicEventsCount
             )
             val result = withContext(Dispatchers.IO) {
                 auditPdfGenerator.generateShareablePdfUri(reportData)
@@ -282,6 +313,15 @@ class AuditoriaViewModel(
         sessionState.update { it.copy(pendingSharePdfUri = null) }
     }
 
+    fun notifySha256Copied() {
+        sessionState.update {
+            it.copy(
+                statusMessage = "Huella SHA-256 copiada al portapapeles.",
+                errorMessage = null
+            )
+        }
+    }
+
     fun requestClearLogs() {
         sessionState.update { it.copy(isClearLogsConfirmationOpen = true) }
     }
@@ -294,6 +334,9 @@ class AuditoriaViewModel(
         viewModelScope.launch {
             sessionState.update { it.copy(isClearLogsConfirmationOpen = false) }
             firewallRepository.clearDnsLogs()
+            withContext(Dispatchers.IO) {
+                auditPdfGenerator.clearCachedReports()
+            }
             sessionState.update {
                 it.copy(statusMessage = "Registros DNS de auditoría eliminados localmente.")
             }
@@ -302,6 +345,11 @@ class AuditoriaViewModel(
 
     fun dismissMessages() {
         sessionState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    override fun onCleared() {
+        auditPdfGenerator.clearCachedReports()
+        super.onCleared()
     }
 
     class Factory(

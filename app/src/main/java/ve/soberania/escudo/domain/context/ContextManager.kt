@@ -14,12 +14,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ve.soberania.escudo.data.local.BlockedDomainDao
+import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.data.local.WhitelistDao
 import ve.soberania.escudo.data.local.WhitelistEntity
 import ve.soberania.escudo.domain.HostsListParser
@@ -30,11 +32,17 @@ private val Context.contextProfileDataStore: DataStore<Preferences> by preferenc
     name = "escudo_context_profile_prefs"
 )
 
+sealed interface ContextProfileState {
+    data object Loading : ContextProfileState
+    data class Ready(val profile: SecurityProfile) : ContextProfileState
+}
+
 class ContextManager(
     context: Context,
     private val blockedDomainDao: BlockedDomainDao,
     private val whitelistDao: WhitelistDao,
-    private val dataStore: DataStore<Preferences> = context.applicationContext.contextProfileDataStore
+    private val dataStore: DataStore<Preferences> = context.applicationContext.contextProfileDataStore,
+    autoLoadFromStore: Boolean = true
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -42,31 +50,42 @@ class ContextManager(
     @Volatile
     private var hasLocalWrite = false
 
-    private val _activeProfile = MutableStateFlow(SecurityProfile.STANDARD)
-    val activeProfile: StateFlow<SecurityProfile> = _activeProfile.asStateFlow()
+    private val _profileState = MutableStateFlow<ContextProfileState>(ContextProfileState.Loading)
+    val profileState: StateFlow<ContextProfileState> = _profileState.asStateFlow()
 
     val whitelistDomains: Flow<List<WhitelistEntity>> = whitelistDao.observeAll()
     val whitelistCount: Flow<Int> = whitelistDao.observeCount()
 
     init {
-        scope.launch {
-            dataStore.data
-                .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
-                .map { prefs -> SecurityProfile.fromCodeName(prefs[KEY_ACTIVE_PROFILE]) }
-                .collect { persistedProfile ->
-                    profileMutex.withLock {
-                        if (!hasLocalWrite) {
-                            _activeProfile.value = persistedProfile
+        if (autoLoadFromStore) {
+            scope.launch {
+                dataStore.data
+                    .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+                    .map { prefs -> SecurityProfile.fromCodeName(prefs[KEY_ACTIVE_PROFILE]) }
+                    .collect { persistedProfile ->
+                        profileMutex.withLock {
+                            if (!hasLocalWrite) {
+                                _profileState.value = ContextProfileState.Ready(persistedProfile)
+                            }
                         }
                     }
-                }
+            }
         }
+    }
+
+    suspend fun awaitLoadedProfile(): SecurityProfile {
+        val current = _profileState.value
+        if (current is ContextProfileState.Ready) {
+            return current.profile
+        }
+        val ready = _profileState.first { it is ContextProfileState.Ready } as ContextProfileState.Ready
+        return ready.profile
     }
 
     suspend fun setProfile(profile: SecurityProfile) {
         profileMutex.withLock {
             hasLocalWrite = true
-            _activeProfile.value = profile
+            _profileState.value = ContextProfileState.Ready(profile)
             withContext(Dispatchers.IO) {
                 dataStore.edit { prefs ->
                     prefs[KEY_ACTIVE_PROFILE] = profile.codeName
@@ -96,7 +115,19 @@ class ContextManager(
     }
 
     suspend fun evaluateDnsQuery(domain: String): DnsPolicyDecision {
-        val currentProfile = _activeProfile.value
+        val state = _profileState.value
+        if (state !is ContextProfileState.Ready) {
+            // Arranque en frío fail-closed: evita filtrar consultas antes de confirmar el perfil en disco
+            return DnsPolicyDecision(
+                allowed = false,
+                profile = SecurityProfile.TOTAL_ISOLATION,
+                threatCategory = DnsLogEntity.CATEGORY_TOTAL_ISOLATION,
+                severity = DnsLogEntity.SEVERITY_CRITICAL,
+                reason = "Bloqueo preventivo (fail-closed) mientras se carga el perfil operativo desde disco."
+            )
+        }
+
+        val currentProfile = state.profile
         val candidates = DnsPacketParser.extractDomainCandidates(domain)
         val isBlacklisted = if (candidates.isNotEmpty()) {
             runCatching { blockedDomainDao.isAnyDomainBlocked(candidates) }.getOrDefault(false)

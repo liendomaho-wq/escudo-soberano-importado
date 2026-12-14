@@ -6,14 +6,17 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.model.SecurityProfile
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
-import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -31,20 +34,21 @@ data class AuditReportData(
     val blockedByProfile: Map<SecurityProfile, Int>,
     val blockedByVector: Map<String, Int>,
     val blockedIncidents: List<DnsLogEntity>,
-    val isOfflineVerified: Boolean = true
+    val networkStatusLabel: String = "Sin conexión de red / Modo Avión",
+    val firewallActive: Boolean = false
 )
 
 data class AuditPdfGenerationResult(
     val pageCount: Int,
     val sha256Hex: String,
-    val canonicalDigestSource: String
+    val byteCount: Int
 )
 
 internal data class AuditPagePlan(
     val pageNumber: Int,
     val includeExecutiveSummary: Boolean,
     val incidents: List<DnsLogEntity>,
-    val includeFinalIntegritySeal: Boolean
+    val includeClosingIntegrityNote: Boolean
 )
 
 internal interface PdfDocumentWriter {
@@ -99,15 +103,8 @@ class AuditPdfGenerator internal constructor(
 
     fun generateShareablePdfUri(data: AuditReportData): Result<Pair<Uri, AuditPdfGenerationResult>> =
         runCatching {
-            val reportsDir = File(appContext.cacheDir, REPORTS_DIR_NAME).apply {
-                if (!exists()) mkdirs()
-            }
-            // Remove older cached reports to keep cache minimal and tidy
-            reportsDir.listFiles()?.forEach { oldFile ->
-                if (oldFile.isFile) {
-                    oldFile.delete()
-                }
-            }
+            val reportsDir = getReportsCacheDir()
+            clearCachedReports()
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                 .format(Date(data.generatedAtEpochMs))
             val pdfFile = File(reportsDir, "escudo_auditoria_$timestamp.pdf")
@@ -122,38 +119,66 @@ class AuditPdfGenerator internal constructor(
             contentUri to result
         }
 
+    fun clearCachedReports() {
+        runCatching {
+            val reportsDir = File(appContext.cacheDir, REPORTS_DIR_NAME)
+            if (reportsDir.exists()) {
+                reportsDir.listFiles()?.forEach { file ->
+                    if (file.isFile) {
+                        file.delete()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun getReportsCacheDir(): File {
+        return File(appContext.cacheDir, REPORTS_DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+    }
+
     fun generatePdfToStream(
         data: AuditReportData,
         outputStream: OutputStream
     ): AuditPdfGenerationResult {
-        val canonical = buildCanonicalReportPayload(data)
-        val sha256Hex = sha256Hex(canonical)
-        val pages = buildPaginationPlan(data)
+        // Garantiza orden estrictamente cronológico ascendente (más antiguo -> más reciente)
+        val sortedIncidents = data.blockedIncidents.sortedWith(
+            compareBy<DnsLogEntity> { it.timestampEpochMs }.thenBy { it.id }
+        )
+        val normalizedData = data.copy(blockedIncidents = sortedIncidents)
+        val pages = buildPaginationPlan(normalizedData)
         val totalPages = pages.size
 
+        val pdfBuffer = ByteArrayOutputStream()
         val writer = writerFactory()
         try {
             pages.forEach { pagePlan ->
                 val canvas = writer.beginPage(A4_WIDTH_PT, A4_HEIGHT_PT, pagePlan.pageNumber)
                 drawPage(
                     canvas = canvas,
-                    data = data,
+                    data = normalizedData,
                     plan = pagePlan,
-                    totalPages = totalPages,
-                    sha256Hex = sha256Hex
+                    totalPages = totalPages
                 )
                 writer.endPage()
             }
-            writer.writeOutput(outputStream)
-            outputStream.flush()
+            writer.writeOutput(pdfBuffer)
         } finally {
             writer.closeDocument()
         }
 
+        // El hash SHA-256 se calcula exactamente sobre los bytes finales del archivo PDF exportado
+        val pdfBytes = pdfBuffer.toByteArray()
+        val sha256Hex = sha256Hex(pdfBytes)
+
+        outputStream.write(pdfBytes)
+        outputStream.flush()
+
         return AuditPdfGenerationResult(
             pageCount = totalPages,
             sha256Hex = sha256Hex,
-            canonicalDigestSource = canonical
+            byteCount = pdfBytes.size
         )
     }
 
@@ -161,8 +186,7 @@ class AuditPdfGenerator internal constructor(
         canvas: Canvas,
         data: AuditReportData,
         plan: AuditPagePlan,
-        totalPages: Int,
-        sha256Hex: String
+        totalPages: Int
     ) {
         val bgPaint = Paint().apply { color = Color.WHITE }
         canvas.drawRect(0f, 0f, A4_WIDTH_PT.toFloat(), A4_HEIGHT_PT.toFloat(), bgPaint)
@@ -179,7 +203,7 @@ class AuditPdfGenerator internal constructor(
         }
         val sectionTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_ACCENT_DARK
-            textSize = 10f
+            textSize = 9.8f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -211,7 +235,7 @@ class AuditPdfGenerator internal constructor(
         }
         val whiteSubText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(185, 224, 240)
-            textSize = 8f
+            textSize = 7.8f
             typeface = Typeface.MONOSPACE
         }
 
@@ -219,7 +243,7 @@ class AuditPdfGenerator internal constructor(
         val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US)
 
         if (plan.includeExecutiveSummary) {
-            // Official header block
+            // Encabezado técnico objetivo basado en hechos verificables del entorno
             canvas.drawRect(MARGIN_PT, cursorY, RIGHT_X, cursorY + 50f, headerBandPaint)
             canvas.drawText(
                 REPORT_TITLE,
@@ -228,60 +252,58 @@ class AuditPdfGenerator internal constructor(
                 whiteHeaderText
             )
             canvas.drawText(
-                "RESPALDO INSTITUCIONAL OFFLINE • CERO TELEMETRÍA • VERIFICACIÓN SHA-256",
+                REPORT_SUBTITLE,
                 MARGIN_PT + 12f,
                 cursorY + 37f,
                 whiteSubText
             )
-            cursorY += 64f
+            cursorY += 62f
 
-            // Metadata box
-            val boxPaint = Paint().apply {
-                color = COLOR_SURFACE_LIGHT
-            }
+            // Caja de metadatos verificables en tiempo real
+            val boxPaint = Paint().apply { color = COLOR_SURFACE_LIGHT }
             canvas.drawRect(MARGIN_PT, cursorY, RIGHT_X, cursorY + 56f, boxPaint)
             canvas.drawLine(MARGIN_PT, cursorY, RIGHT_X, cursorY, linePaint)
             canvas.drawLine(MARGIN_PT, cursorY + 56f, RIGHT_X, cursorY + 56f, linePaint)
 
             canvas.drawText(
-                "Fecha de generación: ${dateFormat.format(Date(data.generatedAtEpochMs))}",
+                "Fecha de emisión: ${dateFormat.format(Date(data.generatedAtEpochMs))}",
                 MARGIN_PT + 10f,
                 cursorY + 16f,
                 bodyPaint
             )
             canvas.drawText(
-                "Perfil operativo activo: ${data.activeProfile.displayName} (${data.activeProfile.codeName})",
-                MARGIN_PT + 270f,
+                "Perfil activo: ${data.activeProfile.displayName} (${data.activeProfile.codeName})",
+                MARGIN_PT + 265f,
                 cursorY + 16f,
                 bodyBoldPaint
             )
             canvas.drawText(
-                "Integridad del entorno: ${if (data.isOfflineVerified) "100% OFFLINE • ZERO TELEMETRY" else "VERIFICACIÓN PARCIAL"}",
+                "Conectividad al emitir: ${data.networkStatusLabel}",
                 MARGIN_PT + 10f,
                 cursorY + 33f,
                 bodyPaint
             )
             canvas.drawText(
-                "Lista negra: ${data.blacklistDomainCount}  •  Lista blanca: ${data.whitelistDomainCount}",
-                MARGIN_PT + 270f,
+                "Cortafuegos VPN: ${if (data.firewallActive) "Activo" else "En espera"}",
+                MARGIN_PT + 265f,
                 cursorY + 33f,
                 bodyPaint
             )
             canvas.drawText(
-                "Digest SHA-256: $sha256Hex",
+                "Dominios en Lista Negra: ${data.blacklistDomainCount}  •  Dominios en Lista Blanca: ${data.whitelistDomainCount}",
                 MARGIN_PT + 10f,
                 cursorY + 48f,
-                monoPaint
+                bodyPaint
             )
             cursorY += 72f
 
-            // Executive metrics
+            // 1. Resumen ejecutivo (paridad exacta con AuditoriaScreen: BLOCKED + ALLOWED)
             canvas.drawText("1. RESUMEN EJECUTIVO DE AUDITORÍA", MARGIN_PT, cursorY, sectionTitlePaint)
             cursorY += 14f
             canvas.drawLine(MARGIN_PT, cursorY, RIGHT_X, cursorY, linePaint)
             cursorY += 14f
 
-            canvas.drawText("Total consultas DNS analizadas:", MARGIN_PT, cursorY, bodyPaint)
+            canvas.drawText("Consultas DNS analizadas:", MARGIN_PT, cursorY, bodyPaint)
             canvas.drawText(data.totalQueriesAnalyzed.toString(), MARGIN_PT + 165f, cursorY, bodyBoldPaint)
             canvas.drawText("Amenazas DNS bloqueadas:", MARGIN_PT + 260f, cursorY, bodyPaint)
             canvas.drawText(data.blockedQueries.toString(), MARGIN_PT + 415f, cursorY, bodyBoldPaint)
@@ -293,7 +315,7 @@ class AuditPdfGenerator internal constructor(
             canvas.drawText(data.heuristicEventsCount.toString(), MARGIN_PT + 415f, cursorY, bodyBoldPaint)
             cursorY += 22f
 
-            // Breakdown by profile & vector
+            // 2. Desglose por perfil y vector
             canvas.drawText("2. DESGLOSE POR PERFIL OPERATIVO Y VECTOR DE AMENAZA", MARGIN_PT, cursorY, sectionTitlePaint)
             cursorY += 14f
             canvas.drawLine(MARGIN_PT, cursorY, RIGHT_X, cursorY, linePaint)
@@ -329,12 +351,13 @@ class AuditPdfGenerator internal constructor(
             }
             cursorY += 12f
 
-            canvas.drawText(
-                "3. REGISTRO CRONOLÓGICO DE INCIDENTES BLOQUEADOS (${data.blockedIncidents.size})",
-                MARGIN_PT,
-                cursorY,
-                sectionTitlePaint
-            )
+            val totalRegisteredBlocked = maxOf(data.blockedQueries, data.blockedIncidents.size)
+            val section3Header = if (totalRegisteredBlocked > data.blockedIncidents.size) {
+                "3. BITÁCORA CRONOLÓGICA (Últimos ${data.blockedIncidents.size} de $totalRegisteredBlocked eventos • orden ascendente)"
+            } else {
+                "3. BITÁCORA CRONOLÓGICA DE INCIDENTES BLOQUEADOS (${data.blockedIncidents.size} • orden ascendente)"
+            }
+            canvas.drawText(section3Header, MARGIN_PT, cursorY, sectionTitlePaint)
             cursorY += 14f
         } else {
             canvas.drawText(
@@ -344,7 +367,7 @@ class AuditPdfGenerator internal constructor(
                 titlePaint
             )
             canvas.drawText(
-                "Registro cronológico de incidentes bloqueados",
+                "Bitácora cronológica de incidentes bloqueados (orden ascendente)",
                 MARGIN_PT,
                 cursorY + 25f,
                 subtitlePaint
@@ -353,7 +376,6 @@ class AuditPdfGenerator internal constructor(
         }
 
         if (plan.incidents.isNotEmpty() || plan.includeExecutiveSummary) {
-            // Table header
             val tableHeaderBg = Paint().apply { color = COLOR_TABLE_HEADER_BG }
             canvas.drawRect(MARGIN_PT, cursorY, RIGHT_X, cursorY + TABLE_HEADER_HEIGHT_PT, tableHeaderBg)
             canvas.drawText("FECHA / HORA", COL_TIME_X, cursorY + 13f, bodyBoldPaint)
@@ -364,7 +386,7 @@ class AuditPdfGenerator internal constructor(
 
             if (plan.incidents.isEmpty()) {
                 canvas.drawText(
-                    "Sin incidentes DNS bloqueados registrados hasta la fecha de este reporte.",
+                    "Sin incidentes DNS bloqueados registrados hasta la fecha de emisión.",
                     MARGIN_PT + 6f,
                     cursorY + 12f,
                     bodyPaint
@@ -390,7 +412,7 @@ class AuditPdfGenerator internal constructor(
             }
         } else {
             canvas.drawText(
-                "Cierre de verificación criptográfica y custodia local.",
+                "Cierre documental del reporte de auditoría.",
                 MARGIN_PT,
                 cursorY + 12f,
                 bodyPaint
@@ -398,25 +420,30 @@ class AuditPdfGenerator internal constructor(
             cursorY += 24f
         }
 
-        if (plan.includeFinalIntegritySeal) {
-            val sealY = minOf(cursorY + 12f, FOOTER_TOP_Y - 38f)
+        if (plan.includeClosingIntegrityNote) {
+            val sealY = minOf(cursorY + 12f, FOOTER_TOP_Y - 40f)
             val sealBg = Paint().apply { color = COLOR_SURFACE_LIGHT }
-            canvas.drawRect(MARGIN_PT, sealY, RIGHT_X, sealY + 32f, sealBg)
+            canvas.drawRect(MARGIN_PT, sealY, RIGHT_X, sealY + 34f, sealBg)
             canvas.drawLine(MARGIN_PT, sealY, RIGHT_X, sealY, linePaint)
-            canvas.drawLine(MARGIN_PT, sealY + 32f, RIGHT_X, sealY + 32f, linePaint)
+            canvas.drawLine(MARGIN_PT, sealY + 34f, RIGHT_X, sealY + 34f, linePaint)
             canvas.drawText(
-                "SELLO LOCAL DE VERIFICACIÓN DE INTEGRIDAD (SHA-256):",
+                "NOTA TÉCNICA DE INTEGRIDAD:",
                 MARGIN_PT + 8f,
                 sealY + 12f,
                 bodyBoldPaint
             )
-            canvas.drawText(sha256Hex, MARGIN_PT + 8f, sealY + 24f, monoPaint)
+            canvas.drawText(
+                "Verifica este archivo calculando SHA-256 sobre sus bytes (.pdf) y compáralo con la huella en pantalla.",
+                MARGIN_PT + 8f,
+                sealY + 25f,
+                bodyPaint
+            )
         }
 
-        // Page footer with page numbering
+        // Pie de página con numeración exacta
         canvas.drawLine(MARGIN_PT, FOOTER_TOP_Y, RIGHT_X, FOOTER_TOP_Y, linePaint)
         canvas.drawText(
-            "Escudo Soberano • SHA-256: ${sha256Hex.take(20)}...",
+            "Escudo Soberano • Motor de Auditoría Local",
             MARGIN_PT,
             FOOTER_TOP_Y + 14f,
             monoPaint
@@ -441,7 +468,7 @@ class AuditPdfGenerator internal constructor(
                     pageNumber = 1,
                     includeExecutiveSummary = true,
                     incidents = emptyList(),
-                    includeFinalIntegritySeal = true
+                    includeClosingIntegrityNote = true
                 )
             )
             return pages
@@ -456,7 +483,6 @@ class AuditPdfGenerator internal constructor(
             val slice = allIncidents.subList(offset, end)
             val isLastDataChunk = end == allIncidents.size
 
-            // Reserve room for integrity seal on the last page; overflow onto a clean final page if full
             val fitsSealOnThisPage = slice.size <= maxRows - 3
             if (isLastDataChunk && !fitsSealOnThisPage) {
                 pages.add(
@@ -464,7 +490,7 @@ class AuditPdfGenerator internal constructor(
                         pageNumber = pageNum,
                         includeExecutiveSummary = isFirstPage,
                         incidents = slice,
-                        includeFinalIntegritySeal = false
+                        includeClosingIntegrityNote = false
                     )
                 )
                 pages.add(
@@ -472,7 +498,7 @@ class AuditPdfGenerator internal constructor(
                         pageNumber = pageNum + 1,
                         includeExecutiveSummary = false,
                         incidents = emptyList(),
-                        includeFinalIntegritySeal = true
+                        includeClosingIntegrityNote = true
                     )
                 )
             } else {
@@ -481,7 +507,7 @@ class AuditPdfGenerator internal constructor(
                         pageNumber = pageNum,
                         includeExecutiveSummary = isFirstPage,
                         incidents = slice,
-                        includeFinalIntegritySeal = isLastDataChunk
+                        includeClosingIntegrityNote = isLastDataChunk
                     )
                 )
             }
@@ -491,40 +517,8 @@ class AuditPdfGenerator internal constructor(
         return pages
     }
 
-    internal fun buildCanonicalReportPayload(data: AuditReportData): String {
-        val sb = StringBuilder()
-        sb.append(REPORT_TITLE).append('\n')
-        sb.append("generatedAt=").append(data.generatedAtEpochMs).append('\n')
-        sb.append("activeProfile=").append(data.activeProfile.codeName).append('\n')
-        sb.append("offlineVerified=").append(data.isOfflineVerified).append('\n')
-        sb.append("totalQueries=").append(data.totalQueriesAnalyzed).append('\n')
-        sb.append("allowedQueries=").append(data.allowedQueries).append('\n')
-        sb.append("blockedQueries=").append(data.blockedQueries).append('\n')
-        sb.append("blacklistCount=").append(data.blacklistDomainCount).append('\n')
-        sb.append("whitelistCount=").append(data.whitelistDomainCount).append('\n')
-        sb.append("heuristicCount=").append(data.heuristicEventsCount).append('\n')
-        SecurityProfile.entries.forEach { profile ->
-            sb.append("profile.").append(profile.codeName).append('=')
-                .append(data.blockedByProfile[profile] ?: 0).append('\n')
-        }
-        data.blockedByVector.toSortedMap().forEach { (vector, count) ->
-            sb.append("vector.").append(vector).append('=').append(count).append('\n')
-        }
-        data.blockedIncidents.forEach { incident ->
-            sb.append("row=")
-                .append(incident.timestampEpochMs).append('|')
-                .append(incident.domain).append('|')
-                .append(incident.activeProfile).append('|')
-                .append(incident.threatCategory).append('|')
-                .append(incident.severity).append('|')
-                .append(incident.upstreamDns).append('\n')
-        }
-        return sb.toString()
-    }
-
-    internal fun sha256Hex(content: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(content.toByteArray(StandardCharsets.UTF_8))
+    internal fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         return digest.joinToString(separator = "") { byte ->
             "%02x".format(byte.toInt() and 0xFF)
         }
@@ -553,7 +547,9 @@ class AuditPdfGenerator internal constructor(
 
         private const val REPORTS_DIR_NAME = "reports"
         private const val REPORT_TITLE =
-            "ESCUDO SOBERANO — REPORTE TÉCNICO DE CIBERDEFENSA Y AUDITORÍA DNS"
+            "ESCUDO SOBERANO — REPORTE TÉCNICO DE AUDITORÍA DNS"
+        private const val REPORT_SUBTITLE =
+            "REPORTE GENERADO LOCALMENTE POR EL MOTOR DE AUDITORÍA DE ESCUDO SOBERANO"
 
         private val COLOR_HEADER_BG = Color.rgb(10, 22, 36)
         private val COLOR_ACCENT_DARK = Color.rgb(0, 122, 148)
@@ -563,5 +559,46 @@ class AuditPdfGenerator internal constructor(
         private val COLOR_TABLE_HEADER_BG = Color.rgb(226, 234, 242)
         private val COLOR_ZEBRA_ROW = Color.rgb(248, 250, 252)
         private val COLOR_BORDER = Color.rgb(198, 208, 220)
+
+        fun inspectLiveNetworkState(context: Context): String {
+            val isAirplaneMode = runCatching {
+                Settings.Global.getInt(
+                    context.contentResolver,
+                    Settings.Global.AIRPLANE_MODE_ON,
+                    0
+                ) != 0
+            }.getOrDefault(false)
+            if (isAirplaneMode) {
+                return "Sin conexión de red / Modo Avión"
+            }
+
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+                ?: return "Sin conexión de red / Modo Avión"
+
+            val active = cm.activeNetwork
+            val activeCaps = active?.let { cm.getNetworkCapabilities(it) }
+            val allNetworks = runCatching {
+                @Suppress("DEPRECATION")
+                cm.allNetworks.toList()
+            }.getOrDefault(emptyList())
+
+            val candidateCaps = listOfNotNull(activeCaps) + allNetworks.mapNotNull {
+                runCatching { cm.getNetworkCapabilities(it) }.getOrNull()
+            }
+
+            val internetCaps = candidateCaps.firstOrNull { caps ->
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            }
+
+            return when {
+                internetCaps == null -> "Sin conexión de red / Modo Avión"
+                internetCaps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Red activa (Wi-Fi)"
+                internetCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Red activa (Datos móviles)"
+                else -> "Red activa"
+            }
+        }
     }
 }

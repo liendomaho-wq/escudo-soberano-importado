@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PublicOff
@@ -54,11 +55,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import ve.soberania.escudo.R
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.data.local.WhitelistEntity
@@ -76,10 +81,13 @@ fun AuditoriaScreen(
     onWhitelistInputChanged: (String) -> Unit,
     onWhitelistSearchChanged: (String) -> Unit,
     onAddWhitelistDomain: () -> Unit,
-    onRemoveWhitelistDomain: (String) -> Unit,
+    onRequestRemoveWhitelistDomain: (String) -> Unit,
+    onConfirmRemoveWhitelistDomain: () -> Unit,
+    onDismissRemoveWhitelistConfirmation: () -> Unit,
     onExportPdfToUri: (Uri) -> Unit,
     onSharePdfClick: () -> Unit,
     onConsumeSharePdf: () -> Unit,
+    onSha256Copied: () -> Unit,
     onRequestClearLogs: () -> Unit,
     onConfirmClearLogs: () -> Unit,
     onDismissClearLogsConfirmation: () -> Unit,
@@ -87,6 +95,7 @@ fun AuditoriaScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
 
     val createPdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
@@ -172,6 +181,7 @@ fun AuditoriaScreen(
 
             ProfileSelectorCard(
                 activeProfile = uiState.activeProfile,
+                isProfileLoading = uiState.isProfileLoading,
                 onSelectProfile = onSelectProfile
             )
 
@@ -184,7 +194,7 @@ fun AuditoriaScreen(
                 onWhitelistInputChanged = onWhitelistInputChanged,
                 onWhitelistSearchChanged = onWhitelistSearchChanged,
                 onAddWhitelistDomain = onAddWhitelistDomain,
-                onRemoveWhitelistDomain = onRemoveWhitelistDomain
+                onRequestRemoveWhitelistDomain = onRequestRemoveWhitelistDomain
             )
 
             AuditMetricsAndPdfCard(
@@ -195,6 +205,10 @@ fun AuditoriaScreen(
                     createPdfLauncher.launch("EscudoSoberano_Auditoria_$dateStamp.pdf")
                 },
                 onSharePdfClick = onSharePdfClick,
+                onCopySha256Click = { hash ->
+                    clipboardManager.setText(AnnotatedString(hash))
+                    onSha256Copied()
+                },
                 onRequestClearLogs = onRequestClearLogs
             )
 
@@ -204,9 +218,53 @@ fun AuditoriaScreen(
         }
     }
 
+    val pendingWhitelistDomain = uiState.pendingDeleteWhitelistDomain
+    if (pendingWhitelistDomain != null) {
+        AlertDialog(
+            onDismissRequest = onDismissRemoveWhitelistConfirmation,
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Eliminar dominio autorizado",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.error
+                )
+            },
+            text = {
+                Text(
+                    text = "¿Quitar \"$pendingWhitelistDomain\" de la Lista Blanca? Si estás en Aislamiento Total, este dominio dejará de resolver de inmediato.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmRemoveWhitelistDomain,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("auditoria_confirm_remove_whitelist_button")
+                ) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissRemoveWhitelistConfirmation,
+                    modifier = Modifier.testTag("auditoria_cancel_remove_whitelist_button")
+                ) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
     if (uiState.isClearLogsConfirmationOpen) {
         AlertDialog(
             onDismissRequest = onDismissClearLogsConfirmation,
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
@@ -249,12 +307,21 @@ fun AuditoriaScreen(
 @Composable
 private fun ProfileSelectorCard(
     activeProfile: SecurityProfile,
+    isProfileLoading: Boolean,
     onSelectProfile: (SecurityProfile) -> Unit
 ) {
     TacticalSectionCard(title = "PERFILES DE CONTEXTO OPERATIVO") {
+        if (isProfileLoading) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SecurityProfile.entries.forEach { profile ->
-                val selected = profile == activeProfile
+                val selected = !isProfileLoading && profile == activeProfile
                 val accent = profileAccentColor(profile)
                 val icon = when (profile) {
                     SecurityProfile.STANDARD -> Icons.Filled.Shield
@@ -265,7 +332,7 @@ private fun ProfileSelectorCard(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelectProfile(profile) }
+                        .clickable(enabled = !isProfileLoading) { onSelectProfile(profile) }
                         .testTag("auditoria_profile_${profile.codeName.lowercase(Locale.ROOT)}"),
                     shape = MaterialTheme.shapes.small,
                     color = if (selected) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -283,6 +350,7 @@ private fun ProfileSelectorCard(
                     ) {
                         RadioButton(
                             selected = selected,
+                            enabled = !isProfileLoading,
                             onClick = { onSelectProfile(profile) },
                             colors = RadioButtonDefaults.colors(
                                 selectedColor = accent,
@@ -343,7 +411,7 @@ private fun WhitelistManagerCard(
     onWhitelistInputChanged: (String) -> Unit,
     onWhitelistSearchChanged: (String) -> Unit,
     onAddWhitelistDomain: () -> Unit,
-    onRemoveWhitelistDomain: (String) -> Unit
+    onRequestRemoveWhitelistDomain: (String) -> Unit
 ) {
     TacticalSectionCard(
         title = "LISTA BLANCA DE CONFIANZA ($totalWhitelistCount)"
@@ -466,7 +534,7 @@ private fun WhitelistManagerCard(
                                 )
                             }
                             IconButton(
-                                onClick = { onRemoveWhitelistDomain(entry.domain) },
+                                onClick = { onRequestRemoveWhitelistDomain(entry.domain) },
                                 modifier = Modifier.testTag("auditoria_whitelist_remove_${entry.domain}")
                             ) {
                                 Icon(
@@ -488,6 +556,7 @@ private fun AuditMetricsAndPdfCard(
     uiState: AuditoriaUiState,
     onExportPdfClick: () -> Unit,
     onSharePdfClick: () -> Unit,
+    onCopySha256Click: (String) -> Unit,
     onRequestClearLogs: () -> Unit
 ) {
     TacticalSectionCard(title = "MÉTRICAS DE AUDITORÍA Y REPORTE PDF") {
@@ -536,26 +605,51 @@ private fun AuditMetricsAndPdfCard(
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Sello SHA-256 verificado (${uiState.lastGeneratedPageCount} págs.)",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Huella SHA-256 generada (${uiState.lastGeneratedPageCount} págs.)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        TextButton(
+                            onClick = { onCopySha256Click(generatedHash) },
+                            modifier = Modifier.testTag("auditoria_copy_sha256_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = "Copiar huella SHA-256",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Copiar hash")
+                        }
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = generatedHash,
                         style = EscudoMonoTypography.badgeTiny,
                         color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Calculada sobre los bytes finales del archivo .pdf exportado (verificable con sha256sum).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
