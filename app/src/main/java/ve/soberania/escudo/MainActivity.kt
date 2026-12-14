@@ -2,7 +2,7 @@ package ve.soberania.escudo
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -40,6 +41,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import ve.soberania.escudo.ui.AnalizadorUiState
 import ve.soberania.escudo.ui.AnalizadorViewModel
+import ve.soberania.escudo.ui.BovedaUiState
+import ve.soberania.escudo.ui.BovedaViewModel
 import ve.soberania.escudo.ui.EscudoUiState
 import ve.soberania.escudo.ui.EscudoViewModel
 import ve.soberania.escudo.ui.MainUiState
@@ -55,7 +58,7 @@ import ve.soberania.escudo.ui.screens.EscudoScreen
 import ve.soberania.escudo.ui.screens.PerfilesScreen
 import ve.soberania.escudo.ui.theme.EscudoSoberanoTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val mainViewModel: MainViewModel by viewModels {
         val appContainer = (application as EscudoSoberanoApp).container
@@ -75,6 +78,11 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private val bovedaViewModel: BovedaViewModel by viewModels {
+        val appContainer = (application as EscudoSoberanoApp).container
+        BovedaViewModel.Factory(appContainer.vaultRepository)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -87,6 +95,15 @@ class MainActivity : ComponentActivity() {
                 val mainUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
                 val escudoUiState by escudoViewModel.uiState.collectAsStateWithLifecycle()
                 val analizadorUiState by analizadorViewModel.uiState.collectAsStateWithLifecycle()
+                val bovedaUiState by bovedaViewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(bovedaUiState.isUnlocked) {
+                    if (bovedaUiState.isUnlocked) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
 
                 EscudoSoberanoShell(
                     mainUiState = mainUiState,
@@ -94,6 +111,8 @@ class MainActivity : ComponentActivity() {
                     escudoViewModel = escudoViewModel,
                     analizadorUiState = analizadorUiState,
                     analizadorViewModel = analizadorViewModel,
+                    bovedaUiState = bovedaUiState,
+                    bovedaViewModel = bovedaViewModel,
                     onConsumeShareNavigation = mainViewModel::clearSharedPayload
                 )
             }
@@ -109,6 +128,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         mainViewModel.refreshHardwarePosture()
+    }
+
+    override fun onPause() {
+        bovedaViewModel.lockVault()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onPause()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -136,6 +161,8 @@ fun EscudoSoberanoShell(
     escudoViewModel: EscudoViewModel,
     analizadorUiState: AnalizadorUiState,
     analizadorViewModel: AnalizadorViewModel,
+    bovedaUiState: BovedaUiState,
+    bovedaViewModel: BovedaViewModel,
     onConsumeShareNavigation: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -266,7 +293,22 @@ fun EscudoSoberanoShell(
                         )
                     }
                     composable<BovedaRoute> {
-                        BovedaScreen(posture = mainUiState.posture)
+                        BovedaScreen(
+                            uiState = bovedaUiState,
+                            posture = mainUiState.posture,
+                            onBiometricUnlockSuccess = bovedaViewModel::onBiometricUnlockSuccess,
+                            onBiometricAuthError = bovedaViewModel::onBiometricAuthError,
+                            onLockNow = bovedaViewModel::lockVault,
+                            onSelectCategoryFilter = bovedaViewModel::selectCategoryFilter,
+                            onToggleRevealSecret = bovedaViewModel::toggleRevealSecret,
+                            onOpenNewEditor = bovedaViewModel::openNewItemEditor,
+                            onOpenEditEditor = bovedaViewModel::openEditItemEditor,
+                            onDismissEditor = bovedaViewModel::dismissEditor,
+                            onSaveSecretItem = bovedaViewModel::saveSecretItem,
+                            onDocumentUriPicked = bovedaViewModel::onDocumentUriPicked,
+                            onDeleteItem = bovedaViewModel::deleteItem,
+                            onDismissMessages = bovedaViewModel::dismissMessages
+                        )
                     }
                     composable<PerfilesRoute> {
                         PerfilesScreen(posture = mainUiState.posture)

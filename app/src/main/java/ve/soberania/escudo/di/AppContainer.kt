@@ -19,7 +19,10 @@ class AppContainer(context: Context) {
             EscudoDatabase::class.java,
             DATABASE_NAME
         )
-            .addMigrations(EscudoDatabase.MIGRATION_1_2)
+            .addMigrations(
+                EscudoDatabase.MIGRATION_1_2,
+                EscudoDatabase.MIGRATION_2_3
+            )
             .build()
     }
 
@@ -44,6 +47,18 @@ class AppContainer(context: Context) {
 
     val heuristicEngine: ve.soberania.escudo.domain.heuristic.HeuristicEngine by lazy {
         ve.soberania.escudo.domain.heuristic.HeuristicEngine()
+    }
+
+    val vaultCryptoManager: ve.soberania.escudo.security.vault.VaultCryptoManager by lazy {
+        ve.soberania.escudo.security.vault.VaultCryptoManager()
+    }
+
+    val vaultRepository: ve.soberania.escudo.domain.repository.VaultRepository by lazy {
+        ve.soberania.escudo.data.repository.EncryptedVaultRepository(
+            context = appContext,
+            vaultDao = database.vaultDao(),
+            cryptoManager = vaultCryptoManager
+        )
     }
 
     private companion object {
