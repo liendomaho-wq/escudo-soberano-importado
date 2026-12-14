@@ -1,21 +1,62 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Reglas R8 / ProGuard para Escudo Soberano (Release)
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keepattributes SourceFile,LineNumberTable,*Annotation*
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Kotlin Serialization (Navigation Compose routes y serializacion segura en boveda)
+-keepattributes *Annotation*,InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class ve.soberania.escudo.ui.navigation.**$$serializer { *; }
+-keepclassmembers class ve.soberania.escudo.ui.navigation.** {
+    *** Companion;
+}
+-keepclasseswithmembers class ve.soberania.escudo.ui.navigation.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class ve.soberania.escudo.security.vault.**$$serializer { *; }
+-keepclassmembers class ve.soberania.escudo.security.vault.** {
+    *** Companion;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Room Database & Entidades locales
+-keep class * extends androidx.room.RoomDatabase
+-dontwarn androidx.room.paging.**
+-keepclassmembers class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class ve.soberania.escudo.data.local.** { *; }
+
+# DataStore Preferences
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+
+# AndroidX Biometric
+-keep class androidx.biometric.** { *; }
+-dontwarn androidx.biometric.**
+
+# WorkManager (ClipboardClearWorker)
+-keep class ve.soberania.escudo.security.vault.ClipboardClearWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends androidx.work.Worker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+# Servicio VPN y Application
+-keep class ve.soberania.escudo.service.VpnFirewallService { *; }
+-keep class ve.soberania.escudo.EscudoSoberanoApp { *; }
+
+# Jetpack Compose & ViewModels
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keepclassmembers class * implements androidx.lifecycle.ViewModelProvider$Factory {
+    <init>(...);
+}

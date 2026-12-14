@@ -3,9 +3,9 @@ package ve.soberania.escudo.ui.theme
 import androidx.compose.ui.graphics.Color
 
 val TacticalVoid = Color(0xFF050A10)
-val TacticalSurface = Color(0xFF0D1622)
-val TacticalSurfaceElevated = Color(0xFF132030)
-val TacticalSurfaceHighest = Color(0xFF1B2C42)
+val TacticalSurface = Color(0xFF0B121E)
+val TacticalSurfaceElevated = Color(0xFF121C2D)
+val TacticalSurfaceHighest = Color(0xFF1A283F)
 val TacticalBorder = Color(0xFF1E3248)
 val TacticalBorderSubtle = Color(0xFF142436)
 

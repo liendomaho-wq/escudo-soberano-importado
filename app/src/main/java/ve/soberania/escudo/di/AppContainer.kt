@@ -3,20 +3,48 @@ package ve.soberania.escudo.di
 import android.content.Context
 import androidx.room.Room
 import ve.soberania.escudo.data.local.EscudoDatabase
+import ve.soberania.escudo.data.local.OnboardingPreferences
+import ve.soberania.escudo.data.repository.EncryptedVaultRepository
+import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.data.repository.OfflinePostureRepository
+import ve.soberania.escudo.domain.context.ContextManager
+import ve.soberania.escudo.domain.heuristic.HeuristicEngine
+import ve.soberania.escudo.domain.report.AuditPdfGenerator
+import ve.soberania.escudo.domain.repository.FirewallRepository
 import ve.soberania.escudo.domain.repository.PostureRepository
+import ve.soberania.escudo.domain.repository.VaultRepository
 import ve.soberania.escudo.security.DeviceSecurityProbe
+import ve.soberania.escudo.security.vault.SecureClipboardHelper
+import ve.soberania.escudo.security.vault.VaultCryptoManager
 
 class AppContainer(context: Context) {
 
     private val appContext: Context = context.applicationContext
+
+    val onboardingPreferences: OnboardingPreferences by lazy {
+        OnboardingPreferences(appContext)
+    }
 
     val database: EscudoDatabase by lazy {
         Room.databaseBuilder(
             appContext,
             EscudoDatabase::class.java,
             DATABASE_NAME
-        ).build()
+        )
+            .addMigrations(
+                EscudoDatabase.MIGRATION_1_2,
+                EscudoDatabase.MIGRATION_2_3,
+                EscudoDatabase.MIGRATION_3_4
+            )
+            .build()
+    }
+
+    val contextManager: ContextManager by lazy {
+        ContextManager(
+            context = appContext,
+            blockedDomainDao = database.blockedDomainDao(),
+            whitelistDao = database.whitelistDao()
+        )
     }
 
     val deviceSecurityProbe: DeviceSecurityProbe by lazy {
@@ -26,8 +54,41 @@ class AppContainer(context: Context) {
     val postureRepository: PostureRepository by lazy {
         OfflinePostureRepository(
             securityProbe = deviceSecurityProbe,
-            securityEventDao = database.securityEventDao()
+            securityEventDao = database.securityEventDao(),
+            contextManager = contextManager
         )
+    }
+
+    val firewallRepository: FirewallRepository by lazy {
+        OfflineFirewallRepository(
+            context = appContext,
+            blockedDomainDao = database.blockedDomainDao(),
+            dnsLogDao = database.dnsLogDao()
+        )
+    }
+
+    val heuristicEngine: HeuristicEngine by lazy {
+        HeuristicEngine()
+    }
+
+    val vaultCryptoManager: VaultCryptoManager by lazy {
+        VaultCryptoManager()
+    }
+
+    val secureClipboardHelper: SecureClipboardHelper by lazy {
+        SecureClipboardHelper(appContext)
+    }
+
+    val vaultRepository: VaultRepository by lazy {
+        EncryptedVaultRepository(
+            context = appContext,
+            vaultDao = database.vaultDao(),
+            cryptoManager = vaultCryptoManager
+        )
+    }
+
+    val auditPdfGenerator: AuditPdfGenerator by lazy {
+        AuditPdfGenerator(appContext)
     }
 
     private companion object {
