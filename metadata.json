@@ -1,0 +1,6 @@
+{
+  "name": "Escudo Soberano",
+  "description": "Suite de ciberseguridad móvil 100% Offline-First con cortafuegos DNS local, analizador de enlaces, bóveda cifrada y perfiles tácticos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

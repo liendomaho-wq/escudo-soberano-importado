@@ -1,0 +1,59 @@
+# Android / Kotlin standard .gitignore (merged with the project's original entries)
+
+# Gradle
+.gradle/
+.gradle
+build/
+/build
+app/build/
+
+# Local configuration (SDK path, machine-specific)
+local.properties
+/local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+
+# Signing keys (never commit)
+*.jks
+*.keystore
+debug.keystore
+
+# Secrets / environment
+.env
+.env.*
+!.env.example
+
+# Kotlin
+.kotlin/
+.kotlin
+
+# Build outputs and native build artifacts
+captures/
+/captures
+.externalNativeBuild/
+.externalNativeBuild
+.cxx/
+.cxx
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Original project entry
+.android-preview/
+
+# Keep the Gradle wrapper jar tracked
+!gradle/wrapper/gradle-wrapper.jar

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tactical_void">#FF050A10</color>
+    <color name="tactical_surface">#FF0D1622</color>
+    <color name="cyber_cyan">#FF00E5FF</color>
+    <color name="amber_warning">#FFFFB300</color>
+    <color name="critical_red">#FFFF3B30</color>
+    <color name="ic_launcher_bg">#FF060E1B</color>
+</resources>

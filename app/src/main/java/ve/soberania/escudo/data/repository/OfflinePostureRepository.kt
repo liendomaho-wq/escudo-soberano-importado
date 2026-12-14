@@ -1,0 +1,69 @@
+package ve.soberania.escudo.data.repository
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
+import ve.soberania.escudo.data.local.SecurityEventDao
+import ve.soberania.escudo.data.local.SecurityEventEntity
+import ve.soberania.escudo.domain.model.SystemPosture
+import ve.soberania.escudo.domain.repository.PostureRepository
+import ve.soberania.escudo.security.DeviceSecurityProbe
+import ve.soberania.escudo.security.HardwareSecurityCapabilities
+import ve.soberania.escudo.service.VpnFirewallService
+
+class OfflinePostureRepository(
+    private val securityProbe: DeviceSecurityProbe,
+    private val securityEventDao: SecurityEventDao
+) : PostureRepository {
+
+    private val hardwareCapabilities = MutableStateFlow(
+        HardwareSecurityCapabilities(
+            isBiometricStrongAvailable = false,
+            isAndroidKeystoreAvailable = false
+        )
+    )
+
+    override val systemPosture: Flow<SystemPosture> = combine(
+        VpnFirewallService.firewallStatus,
+        hardwareCapabilities,
+        securityEventDao.observeEventCount()
+    ) { vpnStatus, hardware, eventCount ->
+        SystemPosture(
+            firewallStatus = vpnStatus,
+            isOfflineVerified = true,
+            isBiometricStrongReady = hardware.isBiometricStrongAvailable,
+            isHardwareKeystoreReady = hardware.isAndroidKeystoreAvailable,
+            activeProfileName = DEFAULT_PROFILE_NAME,
+            auditEventsCount = eventCount
+        )
+    }
+
+    override suspend fun refreshHardwareChecks() {
+        val inspected = withContext(Dispatchers.Default) {
+            securityProbe.inspectCapabilities()
+        }
+        hardwareCapabilities.value = inspected
+    }
+
+    override suspend fun recordAuditEvent(
+        module: String,
+        summary: String,
+        severity: String
+    ) {
+        withContext(Dispatchers.IO) {
+            securityEventDao.insertEvent(
+                SecurityEventEntity(
+                    module = module,
+                    summary = summary,
+                    severity = severity
+                )
+            )
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_PROFILE_NAME = "SOBERANO_BASE"
+    }
+}

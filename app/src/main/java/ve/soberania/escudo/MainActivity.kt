@@ -1,0 +1,236 @@
+package ve.soberania.escudo
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import ve.soberania.escudo.ui.MainUiState
+import ve.soberania.escudo.ui.MainViewModel
+import ve.soberania.escudo.ui.navigation.AnalizadorRoute
+import ve.soberania.escudo.ui.navigation.BovedaRoute
+import ve.soberania.escudo.ui.navigation.EscudoRoute
+import ve.soberania.escudo.ui.navigation.PerfilesRoute
+import ve.soberania.escudo.ui.navigation.TacticalNavItems
+import ve.soberania.escudo.ui.screens.AnalizadorScreen
+import ve.soberania.escudo.ui.screens.BovedaScreen
+import ve.soberania.escudo.ui.screens.EscudoScreen
+import ve.soberania.escudo.ui.screens.PerfilesScreen
+import ve.soberania.escudo.ui.theme.EscudoSoberanoTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels {
+        val appContainer = (application as EscudoSoberanoApp).container
+        MainViewModel.Factory(appContainer.postureRepository)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIncomingIntent(intent)
+
+        setContent {
+            EscudoSoberanoTheme {
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                EscudoSoberanoShell(
+                    uiState = uiState,
+                    onClearSharedPayload = viewModel::clearSharedPayload
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshHardwarePosture()
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == MIME_TEXT_PLAIN) {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!sharedText.isNullOrBlank()) {
+                viewModel.onSharedTextReceived(sharedText)
+            }
+        }
+    }
+
+    private companion object {
+        const val MIME_TEXT_PLAIN = "text/plain"
+    }
+}
+
+@Composable
+fun EscudoSoberanoShell(
+    uiState: MainUiState,
+    onClearSharedPayload: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+
+    LaunchedEffect(uiState.sharedPayload) {
+        if (uiState.sharedPayload != null) {
+            navigateToTab(navController, AnalizadorRoute)
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 600.dp
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            bottomBar = {
+                if (!useNavigationRail) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        TacticalNavItems.forEach { item ->
+                            val selected = currentDestination?.hasRoute(item.route::class) == true
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateToTab(navController, item.route) },
+                                modifier = Modifier.testTag(item.testTag),
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = stringResource(item.contentDescRes)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(item.labelRes),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useNavigationRail) {
+                    NavigationRail(
+                        modifier = Modifier.fillMaxHeight(),
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        TacticalNavItems.forEach { item ->
+                            val selected = currentDestination?.hasRoute(item.route::class) == true
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateToTab(navController, item.route) },
+                                modifier = Modifier.testTag(item.testTag),
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = stringResource(item.contentDescRes)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(item.labelRes),
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
+                    }
+                }
+
+                NavHost(
+                    navController = navController,
+                    startDestination = EscudoRoute,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    composable<EscudoRoute> {
+                        EscudoScreen(posture = uiState.posture)
+                    }
+                    composable<AnalizadorRoute> {
+                        AnalizadorScreen(
+                            sharedPayload = uiState.sharedPayload,
+                            onClearPayload = onClearSharedPayload
+                        )
+                    }
+                    composable<BovedaRoute> {
+                        BovedaScreen(posture = uiState.posture)
+                    }
+                    composable<PerfilesRoute> {
+                        PerfilesScreen(posture = uiState.posture)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun navigateToTab(navController: NavHostController, route: Any) {
+    navController.navigate(route) {
+        popUpTo(navController.graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
+    }
+}

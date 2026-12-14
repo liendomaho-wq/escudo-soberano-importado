@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Escudo Soberano</string>
+    <string name="nav_escudo">Escudo</string>
+    <string name="nav_analizador">Analizador</string>
+    <string name="nav_boveda">Bóveda</string>
+    <string name="nav_perfiles">Perfiles</string>
+    <string name="cd_nav_escudo">Pestaña Escudo</string>
+    <string name="cd_nav_analizador">Pestaña Analizador</string>
+    <string name="cd_nav_boveda">Pestaña Bóveda</string>
+    <string name="cd_nav_perfiles">Pestaña Perfiles</string>
+    <string name="status_offline_sovereign">100% OFFLINE • CERO TELEMETRÍA</string>
+    <string name="escudo_title">Cortafuegos DNS Local</string>
+    <string name="escudo_subtitle">Inspección local de paquetes UDP/53 mediante VpnService protegido. Sin servidores remotos ni registro externo.</string>
+    <string name="escudo_status_standby">EN ESPERA — LISTO PARA FASE 2</string>
+    <string name="analizador_title">Analizador de Enlaces y Mensajes</string>
+    <string name="analizador_subtitle">Verificación heurística local de URLs sospechosas, homógrafos Unicode y phishing sin consultas externas.</string>
+    <string name="analizador_shared_prefix">Carga recibida por Intent ACTION_SEND:</string>
+    <string name="analizador_empty_payload">Comparte cualquier enlace o texto hacia Escudo Soberano para inspeccionarlo localmente.</string>
+    <string name="boveda_title">Bóveda Cifrada</string>
+    <string name="boveda_subtitle">Almacenamiento soberano cifrado en dispositivo con Android Keystore y autenticación biométrica.</string>
+    <string name="perfiles_title">Perfiles Tácticos</string>
+    <string name="perfiles_subtitle">Políticas de endurecimiento local, listas de bloqueo soberanas y exportación cifrada sin nube.</string>
+    <string name="vpn_notification_channel_name">Cortafuegos DNS Soberano</string>
+    <string name="vpn_notification_channel_desc">Estado operativo del túnel VPN local de filtrado DNS.</string>
+</resources>
