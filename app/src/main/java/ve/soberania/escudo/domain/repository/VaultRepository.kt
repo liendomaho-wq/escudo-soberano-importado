@@ -21,4 +21,6 @@ interface VaultRepository {
     suspend fun importEncryptedDocument(uri: Uri): Result<String>
 
     suspend fun deleteItem(id: Long): Result<Unit>
+
+    suspend fun resetVaultAndRegenerateKey(): Result<Unit>
 }

@@ -33,10 +33,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,19 +56,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import ve.soberania.escudo.R
@@ -74,6 +77,7 @@ import ve.soberania.escudo.domain.model.DecryptedVaultItem
 import ve.soberania.escudo.domain.model.SystemPosture
 import ve.soberania.escudo.domain.model.VaultCategory
 import ve.soberania.escudo.ui.BovedaUiState
+import ve.soberania.escudo.ui.VaultEditorDraft
 import ve.soberania.escudo.ui.theme.EscudoMonoTypography
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -89,17 +93,35 @@ fun BovedaScreen(
     onLockNow: () -> Unit,
     onSelectCategoryFilter: (VaultCategory?) -> Unit,
     onToggleRevealSecret: (Long) -> Unit,
+    onCopySecret: (String) -> Unit,
     onOpenNewEditor: () -> Unit,
     onOpenEditEditor: (DecryptedVaultItem) -> Unit,
+    onEditorDraftChanged: (VaultEditorDraft) -> Unit,
     onDismissEditor: () -> Unit,
-    onSaveSecretItem: (VaultCategory, String, String, String) -> Unit,
+    onSaveSecretItem: (VaultEditorDraft) -> Unit,
     onDocumentUriPicked: (Uri) -> Unit,
-    onDeleteItem: (Long) -> Unit,
+    onRequestDeleteItem: (DecryptedVaultItem) -> Unit,
+    onConfirmDeleteItem: () -> Unit,
+    onDismissDeleteConfirmation: () -> Unit,
+    onRequestResetInvalidatedVault: () -> Unit,
+    onConfirmResetInvalidatedVault: () -> Unit,
+    onDismissResetVaultConfirmation: () -> Unit,
     onDismissMessages: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
+    var lastHandledReauthId by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(uiState.reauthTriggerId) {
+        if (uiState.reauthTriggerId > lastHandledReauthId) {
+            lastHandledReauthId = uiState.reauthTriggerId
+            launchBiometricAuth(
+                context = context,
+                onSuccess = onBiometricUnlockSuccess,
+                onError = onBiometricAuthError
+            )
+        }
+    }
 
     val documentPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -126,10 +148,10 @@ fun BovedaScreen(
                 moduleTitle = stringResource(R.string.boveda_title),
                 moduleSubtitle = stringResource(R.string.boveda_subtitle),
                 icon = if (uiState.isUnlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
-                accentColor = if (uiState.isUnlocked) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.tertiary
+                accentColor = when {
+                    uiState.isKeyInvalidated -> MaterialTheme.colorScheme.error
+                    uiState.isUnlocked -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.tertiary
                 }
             )
 
@@ -171,6 +193,14 @@ fun BovedaScreen(
                 }
             }
 
+            if (uiState.isKeyInvalidated) {
+                InvalidatedKeyAlertCard(
+                    encryptedItemCount = uiState.encryptedItemCount,
+                    isBusy = uiState.isBusy,
+                    onRequestReset = onRequestResetInvalidatedVault
+                )
+            }
+
             if (!uiState.isUnlocked) {
                 LockedVaultView(
                     uiState = uiState,
@@ -191,24 +221,102 @@ fun BovedaScreen(
                     onToggleRevealSecret = onToggleRevealSecret,
                     onOpenNewEditor = onOpenNewEditor,
                     onOpenEditEditor = onOpenEditEditor,
-                    onCopySecret = { secret ->
-                        clipboardManager.setText(AnnotatedString(secret))
-                    },
+                    onCopySecret = onCopySecret,
                     onImportDocumentClick = {
                         documentPickerLauncher.launch(arrayOf("*/*"))
                     },
-                    onDeleteItem = onDeleteItem
+                    onRequestDeleteItem = onRequestDeleteItem
                 )
             }
         }
     }
 
-    if (uiState.isEditorOpen) {
+    val currentDraft = uiState.editorDraft
+    if (uiState.isUnlocked && uiState.isEditorOpen && currentDraft != null) {
         VaultSecretEditorDialog(
-            editingItem = uiState.editingItem,
+            draft = currentDraft,
+            onDraftChanged = onEditorDraftChanged,
             onDismiss = onDismissEditor,
-            onSave = onSaveSecretItem
+            onSave = { onSaveSecretItem(currentDraft) }
         )
+    }
+
+    uiState.itemPendingDeletion?.let { pendingItem ->
+        VaultDeleteConfirmationDialog(
+            itemTitle = pendingItem.title,
+            onConfirm = onConfirmDeleteItem,
+            onDismiss = onDismissDeleteConfirmation
+        )
+    }
+
+    if (uiState.isResetVaultConfirmationOpen) {
+        VaultResetConfirmationDialog(
+            encryptedItemCount = uiState.encryptedItemCount,
+            onConfirm = onConfirmResetInvalidatedVault,
+            onDismiss = onDismissResetVaultConfirmation
+        )
+    }
+}
+
+@Composable
+private fun InvalidatedKeyAlertCard(
+    encryptedItemCount: Int,
+    isBusy: Boolean,
+    onRequestReset: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("boveda_key_invalidated_card"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.WarningAmber,
+                    contentDescription = "Alerta de clave invalidada",
+                    tint = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    text = "CLAVE DE HARDWARE INVALIDADA",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Text(
+                text = "El sistema operativo invalidó permanentemente la clave de cifrado por seguridad (por ejemplo, al cambiar tus huellas o el bloqueo del teléfono). Los $encryptedItemCount registros existentes no pueden descifrarse.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Button(
+                onClick = onRequestReset,
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("boveda_reset_vault_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.RestartAlt,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Reiniciar Bóveda")
+            }
+        }
     }
 }
 
@@ -221,8 +329,12 @@ private fun LockedVaultView(
     TacticalSectionCard(title = "BÓVEDA SELLADA POR HARDWARE") {
         TacticalTelemetryRow(
             label = "Estado de acceso",
-            value = "BLOQUEADA",
-            valueColor = MaterialTheme.colorScheme.tertiary
+            value = if (uiState.isKeyInvalidated) "CLAVE INVALIDADA" else "BLOQUEADA",
+            valueColor = if (uiState.isKeyInvalidated) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.tertiary
+            }
         )
         TacticalTelemetryRow(
             label = "Registros cifrados",
@@ -231,7 +343,11 @@ private fun LockedVaultView(
         )
         TacticalTelemetryRow(
             label = "Almacén de claves",
-            value = if (posture.isHardwareKeystoreReady) "AndroidKeyStore AES-256-GCM" else "NO DISPONIBLE",
+            value = if (posture.isHardwareKeystoreReady) {
+                "AndroidKeyStore AES-256-GCM (15 s)"
+            } else {
+                "NO DISPONIBLE"
+            },
             valueColor = if (posture.isHardwareKeystoreReady) {
                 MaterialTheme.colorScheme.primary
             } else {
@@ -239,14 +355,28 @@ private fun LockedVaultView(
             }
         )
         TacticalTelemetryRow(
+            label = "Protección de pantalla",
+            value = "FLAG_SECURE PERMANENTE",
+            valueColor = MaterialTheme.colorScheme.primary
+        )
+        TacticalTelemetryRow(
             label = "Autobloqueo en segundo plano",
             value = "ACTIVO (ON_PAUSE)"
         )
 
+        if (uiState.hasSuspendedDraft) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Tienes un borrador suspendido de forma segura; se restaurará al desbloquear.",
+                style = EscudoMonoTypography.logSmall,
+                color = MaterialTheme.colorScheme.tertiary
+            )
+        }
+
         if (uiState.hasPendingDocumentImport) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Hay un documento pendiente por cifrar en cuanto completes el desbloqueo.",
+                text = "Hay un documento pendiente por cifrar en cuanto completes la autenticación.",
                 style = EscudoMonoTypography.logSmall,
                 color = MaterialTheme.colorScheme.tertiary
             )
@@ -256,6 +386,7 @@ private fun LockedVaultView(
 
         Button(
             onClick = onUnlockClick,
+            enabled = !uiState.isKeyInvalidated && !uiState.isBusy,
             modifier = Modifier
                 .fillMaxWidth()
                 .minimumInteractiveComponentSize()
@@ -290,7 +421,7 @@ private fun UnlockedVaultView(
     onOpenEditEditor: (DecryptedVaultItem) -> Unit,
     onCopySecret: (String) -> Unit,
     onImportDocumentClick: () -> Unit,
-    onDeleteItem: (Long) -> Unit
+    onRequestDeleteItem: (DecryptedVaultItem) -> Unit
 ) {
     TacticalSectionCard(title = "SESIÓN SEGURA ACTIVA") {
         Row(
@@ -315,7 +446,7 @@ private fun UnlockedVaultView(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "PANTALLA PROTEGIDA • FLAG_SECURE",
+                        text = "FLAG_SECURE • KEYSTORE 15s",
                         style = EscudoMonoTypography.badgeTiny,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -442,7 +573,7 @@ private fun UnlockedVaultView(
                         onToggleReveal = { onToggleRevealSecret(item.id) },
                         onCopySecret = { onCopySecret(item.secretContent) },
                         onEdit = { onOpenEditEditor(item) },
-                        onDelete = { onDeleteItem(item.id) }
+                        onRequestDelete = { onRequestDeleteItem(item) }
                     )
                 }
             }
@@ -457,7 +588,7 @@ private fun VaultItemCard(
     onToggleReveal: () -> Unit,
     onCopySecret: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onRequestDelete: () -> Unit
 ) {
     val dateFormatter = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US) }
     val updatedText = remember(item.updatedAtEpochMs) {
@@ -569,7 +700,7 @@ private fun VaultItemCard(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ContentCopy,
-                            contentDescription = "Copiar secreto",
+                            contentDescription = "Copiar secreto como sensible",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -585,7 +716,7 @@ private fun VaultItemCard(
                     }
                 }
                 IconButton(
-                    onClick = onDelete,
+                    onClick = onRequestDelete,
                     modifier = Modifier.testTag("boveda_delete_${item.id}")
                 ) {
                     Icon(
@@ -601,30 +732,18 @@ private fun VaultItemCard(
 
 @Composable
 private fun VaultSecretEditorDialog(
-    editingItem: DecryptedVaultItem?,
+    draft: VaultEditorDraft,
+    onDraftChanged: (VaultEditorDraft) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (VaultCategory, String, String, String) -> Unit
+    onSave: () -> Unit
 ) {
-    var category by remember(editingItem) {
-        mutableStateOf(
-            editingItem?.category?.takeIf { it != VaultCategory.DOCUMENTO }
-                ?: VaultCategory.CREDENCIAL
-        )
-    }
-    var title by remember(editingItem) { mutableStateOf(editingItem?.title.orEmpty()) }
-    var secondaryLabel by remember(editingItem) {
-        mutableStateOf(editingItem?.secondaryLabel.orEmpty())
-    }
-    var secretContent by remember(editingItem) {
-        mutableStateOf(editingItem?.secretContent.orEmpty())
-    }
-
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         containerColor = MaterialTheme.colorScheme.surface,
         title = {
             Text(
-                text = if (editingItem == null) "Nuevo registro cifrado" else "Editar registro",
+                text = if (draft.existingId == 0L) "Nuevo registro cifrado" else "Editar registro",
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -633,8 +752,8 @@ private fun VaultSecretEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(VaultCategory.CREDENCIAL, VaultCategory.NOTA_TACTICA).forEach { option ->
                         FilterChip(
-                            selected = category == option,
-                            onClick = { category = option },
+                            selected = draft.category == option,
+                            onClick = { onDraftChanged(draft.copy(category = option)) },
                             modifier = Modifier.testTag("boveda_editor_cat_${option.name}"),
                             label = { Text(option.displayName) }
                         )
@@ -642,8 +761,8 @@ private fun VaultSecretEditorDialog(
                 }
 
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
+                    value = draft.title,
+                    onValueChange = { onDraftChanged(draft.copy(title = it)) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("boveda_editor_title_input"),
@@ -652,14 +771,14 @@ private fun VaultSecretEditorDialog(
                 )
 
                 OutlinedTextField(
-                    value = secondaryLabel,
-                    onValueChange = { secondaryLabel = it },
+                    value = draft.secondaryLabel,
+                    onValueChange = { onDraftChanged(draft.copy(secondaryLabel = it)) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("boveda_editor_secondary_input"),
                     label = {
                         Text(
-                            if (category == VaultCategory.CREDENCIAL) {
+                            if (draft.category == VaultCategory.CREDENCIAL) {
                                 "Usuario o identificador"
                             } else {
                                 "Etiqueta de contexto"
@@ -670,14 +789,14 @@ private fun VaultSecretEditorDialog(
                 )
 
                 OutlinedTextField(
-                    value = secretContent,
-                    onValueChange = { secretContent = it },
+                    value = draft.secretContent,
+                    onValueChange = { onDraftChanged(draft.copy(secretContent = it)) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("boveda_editor_secret_input"),
                     label = {
                         Text(
-                            if (category == VaultCategory.CREDENCIAL) {
+                            if (draft.category == VaultCategory.CREDENCIAL) {
                                 "Contraseña o clave secreta"
                             } else {
                                 "Contenido de la nota táctica"
@@ -692,8 +811,8 @@ private fun VaultSecretEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(category, title, secondaryLabel, secretContent) },
-                enabled = title.isNotBlank() && secretContent.isNotBlank(),
+                onClick = onSave,
+                enabled = draft.title.isNotBlank() && draft.secretContent.isNotBlank(),
                 modifier = Modifier.testTag("boveda_editor_save_button")
             ) {
                 Text("Cifrar y guardar")
@@ -710,6 +829,123 @@ private fun VaultSecretEditorDialog(
     )
 }
 
+@Composable
+private fun VaultDeleteConfirmationDialog(
+    itemTitle: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = "Confirmar eliminación",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.error
+            )
+        },
+        text = {
+            Text(
+                text = "¿Eliminar de forma permanente el registro cifrado \"$itemTitle\" de la bóveda?",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier.testTag("boveda_confirm_delete_button")
+            ) {
+                Text("Eliminar")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("boveda_cancel_delete_button")
+            ) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+@Composable
+private fun VaultResetConfirmationDialog(
+    encryptedItemCount: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = "Confirmar reinicio de bóveda",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.error
+            )
+        },
+        text = {
+            Text(
+                text = "Se eliminará la clave corrupta en Android Keystore, se purgarán $encryptedItemCount registros irrecuperables de la base de datos local y se generará una clave hardware limpia. Esta acción es irreversible.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier.testTag("boveda_confirm_reset_button")
+            ) {
+                Text("Reiniciar Bóveda")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("boveda_cancel_reset_button")
+            ) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+internal fun resolveVaultAllowedAuthenticators(sdkInt: Int = Build.VERSION.SDK_INT): Int {
+    return if (sdkInt >= Build.VERSION_CODES.R) {
+        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    } else {
+        BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    }
+}
+
+internal fun buildVaultPromptInfo(
+    title: String,
+    subtitle: String,
+    sdkInt: Int = Build.VERSION.SDK_INT
+): BiometricPrompt.PromptInfo {
+    val allowedAuthenticators = resolveVaultAllowedAuthenticators(sdkInt)
+    return BiometricPrompt.PromptInfo.Builder()
+        .setTitle(title)
+        .setSubtitle(subtitle)
+        .setAllowedAuthenticators(allowedAuthenticators)
+        .build()
+}
+
 private fun launchBiometricAuth(
     context: Context,
     onSuccess: () -> Unit,
@@ -721,56 +957,55 @@ private fun launchBiometricAuth(
         return
     }
 
-    val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-    } else {
-        BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-    }
-
     val biometricManager = BiometricManager.from(activity)
-    when (biometricManager.canAuthenticate(authenticators)) {
-        BiometricManager.BIOMETRIC_SUCCESS -> Unit
-        BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
-            onError("Configura una huella, patrón o PIN de bloqueo en los ajustes de Android para usar la bóveda.")
-            return
+    val allowedAuthenticators = resolveVaultAllowedAuthenticators()
+
+    when (biometricManager.canAuthenticate(allowedAuthenticators)) {
+        BiometricManager.BIOMETRIC_SUCCESS -> {
+            val promptInfo = buildVaultPromptInfo(
+                title = activity.getString(R.string.boveda_prompt_title),
+                subtitle = activity.getString(R.string.boveda_prompt_subtitle)
+            )
+            val executor = ContextCompat.getMainExecutor(activity)
+            val prompt = BiometricPrompt(
+                activity,
+                executor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        super.onAuthenticationSucceeded(result)
+                        onSuccess()
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        super.onAuthenticationError(errorCode, errString)
+                        onError("Autenticación cancelada o fallida ($errorCode): $errString")
+                    }
+
+                    override fun onAuthenticationFailed() {
+                        super.onAuthenticationFailed()
+                        onError("Credencial biométrica no reconocida. Intenta de nuevo.")
+                    }
+                }
+            )
+            prompt.authenticate(promptInfo)
         }
+
+        BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
+            onError("Configura un PIN, patrón o huella en los ajustes de Android para desbloquear la bóveda.")
+        }
+
+        BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> {
+            onError("El sensor biométrico no está disponible temporalmente. Intenta de nuevo.")
+        }
+
+        BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED -> {
+            onError("Se requiere una actualización de seguridad del sistema para autenticar la bóveda.")
+        }
+
         else -> {
-            onError("Autenticación biométrica o credencial del dispositivo no disponible en este equipo.")
-            return
+            onError("Configura un PIN, patrón o bloqueo de pantalla compatible en los ajustes de Android.")
         }
     }
-
-    val executor = ContextCompat.getMainExecutor(activity)
-    val prompt = BiometricPrompt(
-        activity,
-        executor,
-        object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                super.onAuthenticationSucceeded(result)
-                onSuccess()
-            }
-
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                super.onAuthenticationError(errorCode, errString)
-                onError("Autenticación cancelada o fallida ($errorCode): $errString")
-            }
-
-            override fun onAuthenticationFailed() {
-                super.onAuthenticationFailed()
-                onError("Credencial biométrica no reconocida. Intenta de nuevo.")
-            }
-        }
-    )
-
-    val promptInfo = BiometricPrompt.PromptInfo.Builder()
-        .setTitle(activity.getString(R.string.boveda_prompt_title))
-        .setSubtitle(activity.getString(R.string.boveda_prompt_subtitle))
-        .setAllowedAuthenticators(authenticators)
-        .build()
-
-    prompt.authenticate(promptInfo)
 }
 
 private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {

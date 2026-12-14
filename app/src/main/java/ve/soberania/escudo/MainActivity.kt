@@ -80,11 +80,18 @@ class MainActivity : FragmentActivity() {
 
     private val bovedaViewModel: BovedaViewModel by viewModels {
         val appContainer = (application as EscudoSoberanoApp).container
-        BovedaViewModel.Factory(appContainer.vaultRepository)
+        BovedaViewModel.Factory(
+            vaultRepository = appContainer.vaultRepository,
+            secureClipboardHelper = appContainer.secureClipboardHelper
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE
+        )
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
@@ -96,14 +103,6 @@ class MainActivity : FragmentActivity() {
                 val escudoUiState by escudoViewModel.uiState.collectAsStateWithLifecycle()
                 val analizadorUiState by analizadorViewModel.uiState.collectAsStateWithLifecycle()
                 val bovedaUiState by bovedaViewModel.uiState.collectAsStateWithLifecycle()
-
-                LaunchedEffect(bovedaUiState.isUnlocked) {
-                    if (bovedaUiState.isUnlocked) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                }
 
                 EscudoSoberanoShell(
                     mainUiState = mainUiState,
@@ -132,7 +131,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onPause() {
         bovedaViewModel.lockVault()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onPause()
     }
 
@@ -301,12 +299,19 @@ fun EscudoSoberanoShell(
                             onLockNow = bovedaViewModel::lockVault,
                             onSelectCategoryFilter = bovedaViewModel::selectCategoryFilter,
                             onToggleRevealSecret = bovedaViewModel::toggleRevealSecret,
+                            onCopySecret = bovedaViewModel::copySecretToClipboard,
                             onOpenNewEditor = bovedaViewModel::openNewItemEditor,
                             onOpenEditEditor = bovedaViewModel::openEditItemEditor,
+                            onEditorDraftChanged = bovedaViewModel::updateEditorDraft,
                             onDismissEditor = bovedaViewModel::dismissEditor,
                             onSaveSecretItem = bovedaViewModel::saveSecretItem,
                             onDocumentUriPicked = bovedaViewModel::onDocumentUriPicked,
-                            onDeleteItem = bovedaViewModel::deleteItem,
+                            onRequestDeleteItem = bovedaViewModel::requestDeleteItem,
+                            onConfirmDeleteItem = bovedaViewModel::confirmDeleteItem,
+                            onDismissDeleteConfirmation = bovedaViewModel::dismissDeleteConfirmation,
+                            onRequestResetInvalidatedVault = bovedaViewModel::requestResetInvalidatedVault,
+                            onConfirmResetInvalidatedVault = bovedaViewModel::confirmResetInvalidatedVault,
+                            onDismissResetVaultConfirmation = bovedaViewModel::dismissResetVaultConfirmation,
                             onDismissMessages = bovedaViewModel::dismissMessages
                         )
                     }

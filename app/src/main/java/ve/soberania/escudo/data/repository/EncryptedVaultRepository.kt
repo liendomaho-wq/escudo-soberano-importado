@@ -11,9 +11,11 @@ import ve.soberania.escudo.data.local.VaultItemEntity
 import ve.soberania.escudo.domain.model.DecryptedVaultItem
 import ve.soberania.escudo.domain.model.VaultCategory
 import ve.soberania.escudo.domain.repository.VaultRepository
+import ve.soberania.escudo.security.vault.VaultCryptoException
 import ve.soberania.escudo.security.vault.VaultCryptoManager
 import ve.soberania.escudo.security.vault.VaultPayloadSerializer
 import java.io.ByteArrayOutputStream
+import javax.crypto.AEADBadTagException
 
 class EncryptedVaultRepository(
     context: Context,
@@ -28,35 +30,10 @@ class EncryptedVaultRepository(
     override suspend fun loadAndDecryptAll(): Result<List<DecryptedVaultItem>> =
         withContext(Dispatchers.IO) {
             runCatching {
+                migrateLegacyV1RecordsIfNeeded()
                 val entities = vaultDao.getAllEncrypted()
                 entities.map { entity ->
-                    val category = runCatching {
-                        VaultCategory.valueOf(entity.category)
-                    }.getOrDefault(VaultCategory.NOTA_TACTICA)
-
-                    val decryptedBytes = cryptoManager.decrypt(
-                        iv = entity.iv,
-                        cipherText = entity.encryptedPayload
-                    )
-                    try {
-                        val payload = VaultPayloadSerializer.deserializeAndVerify(
-                            plaintextBytes = decryptedBytes,
-                            isDocument = category == VaultCategory.DOCUMENTO
-                        )
-                        DecryptedVaultItem(
-                            id = entity.id,
-                            category = category,
-                            title = payload.title,
-                            secondaryLabel = payload.secondaryLabel,
-                            secretContent = payload.secretContent,
-                            fileName = payload.fileName,
-                            fileSizeBytes = payload.fileSizeBytes,
-                            sha256Hex = payload.sha256Hex,
-                            updatedAtEpochMs = entity.updatedAtEpochMs
-                        )
-                    } finally {
-                        VaultPayloadSerializer.wipeBytes(decryptedBytes)
-                    }
+                    decodeEntityWithV2(entity)
                 }
             }
         }
@@ -148,6 +125,115 @@ class EncryptedVaultRepository(
     override suspend fun deleteItem(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             vaultDao.deleteById(id)
+        }
+    }
+
+    override suspend fun resetVaultAndRegenerateKey(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            cryptoManager.deleteAllVaultKeys()
+            vaultDao.clearAll()
+            cryptoManager.ensureV2KeyProvisioned()
+        }
+    }
+
+    private suspend fun migrateLegacyV1RecordsIfNeeded() {
+        if (!cryptoManager.hasLegacyV1Key()) {
+            return
+        }
+
+        val entities = vaultDao.getAllEncrypted()
+        if (entities.isEmpty()) {
+            cryptoManager.deleteLegacyV1Key()
+            return
+        }
+
+        cryptoManager.ensureV2KeyProvisioned()
+
+        val migratedEntities = entities.map { entity ->
+            val category = runCatching {
+                VaultCategory.valueOf(entity.category)
+            }.getOrDefault(VaultCategory.NOTA_TACTICA)
+
+            val plaintextBytes = decryptForMigration(entity)
+            try {
+                // Validate integrity before re-encrypting under v2
+                VaultPayloadSerializer.deserializeAndVerify(
+                    plaintextBytes = plaintextBytes,
+                    isDocument = category == VaultCategory.DOCUMENTO
+                )
+                val reEncryptedBlob = cryptoManager.encrypt(plaintextBytes.copyOf())
+                entity.copy(
+                    encryptedPayload = reEncryptedBlob.cipherText,
+                    iv = reEncryptedBlob.iv
+                )
+            } finally {
+                VaultPayloadSerializer.wipeBytes(plaintextBytes)
+            }
+        }
+
+        vaultDao.replaceAllInTransaction(migratedEntities)
+
+        // Verify every stored record decrypts cleanly with v2 before deleting v1 key
+        val persistedEntities = vaultDao.getAllEncrypted()
+        check(persistedEntities.size == migratedEntities.size) {
+            "Verificación de migración v1->v2 fallida: conteo inconsistente."
+        }
+        persistedEntities.forEach { entity ->
+            decodeEntityWithV2(entity)
+        }
+
+        cryptoManager.deleteLegacyV1Key()
+    }
+
+    private fun decryptForMigration(entity: VaultItemEntity): ByteArray {
+        return try {
+            cryptoManager.decryptWithLegacyV1Key(
+                iv = entity.iv,
+                cipherText = entity.encryptedPayload
+            )
+        } catch (v1Error: Exception) {
+            if (v1Error is VaultCryptoException) {
+                throw v1Error
+            }
+            if (v1Error is AEADBadTagException || v1Error.cause is AEADBadTagException) {
+                // Record may already be encrypted under v2 key
+                cryptoManager.decrypt(
+                    iv = entity.iv,
+                    cipherText = entity.encryptedPayload
+                )
+            } else {
+                throw v1Error
+            }
+        }
+    }
+
+    private fun decodeEntityWithV2(entity: VaultItemEntity): DecryptedVaultItem {
+        val category = runCatching {
+            VaultCategory.valueOf(entity.category)
+        }.getOrDefault(VaultCategory.NOTA_TACTICA)
+
+        val decryptedBytes = cryptoManager.decrypt(
+            iv = entity.iv,
+            cipherText = entity.encryptedPayload
+        )
+        return try {
+            val payload = VaultPayloadSerializer.deserializeAndVerify(
+                plaintextBytes = decryptedBytes,
+                isDocument = category == VaultCategory.DOCUMENTO
+            )
+            DecryptedVaultItem(
+                id = entity.id,
+                category = category,
+                title = payload.title,
+                secondaryLabel = payload.secondaryLabel,
+                secretContent = payload.secretContent,
+                fileName = payload.fileName,
+                fileSizeBytes = payload.fileSizeBytes,
+                sha256Hex = payload.sha256Hex,
+                updatedAtEpochMs = entity.updatedAtEpochMs
+            )
+        } finally {
+            VaultPayloadSerializer.wipeBytes(decryptedBytes)
         }
     }
 

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -21,9 +22,20 @@ interface VaultDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: VaultItemEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<VaultItemEntity>)
+
     @Query("DELETE FROM vault_items WHERE id = :id")
     suspend fun deleteById(id: Long)
 
     @Query("DELETE FROM vault_items")
     suspend fun clearAll()
+
+    @Transaction
+    suspend fun replaceAllInTransaction(items: List<VaultItemEntity>) {
+        clearAll()
+        if (items.isNotEmpty()) {
+            insertAll(items)
+        }
+    }
 }

@@ -53,6 +53,10 @@ class AppContainer(context: Context) {
         ve.soberania.escudo.security.vault.VaultCryptoManager()
     }
 
+    val secureClipboardHelper: ve.soberania.escudo.security.vault.SecureClipboardHelper by lazy {
+        ve.soberania.escudo.security.vault.SecureClipboardHelper(appContext)
+    }
+
     val vaultRepository: ve.soberania.escudo.domain.repository.VaultRepository by lazy {
         ve.soberania.escudo.data.repository.EncryptedVaultRepository(
             context = appContext,
