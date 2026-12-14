@@ -38,6 +38,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import ve.soberania.escudo.ui.EscudoUiState
+import ve.soberania.escudo.ui.EscudoViewModel
 import ve.soberania.escudo.ui.MainUiState
 import ve.soberania.escudo.ui.MainViewModel
 import ve.soberania.escudo.ui.navigation.AnalizadorRoute
@@ -53,9 +55,14 @@ import ve.soberania.escudo.ui.theme.EscudoSoberanoTheme
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: MainViewModel by viewModels {
+    private val mainViewModel: MainViewModel by viewModels {
         val appContainer = (application as EscudoSoberanoApp).container
         MainViewModel.Factory(appContainer.postureRepository)
+    }
+
+    private val escudoViewModel: EscudoViewModel by viewModels {
+        val appContainer = (application as EscudoSoberanoApp).container
+        EscudoViewModel.Factory(appContainer.firewallRepository)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,10 +72,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             EscudoSoberanoTheme {
-                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val mainUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
+                val escudoUiState by escudoViewModel.uiState.collectAsStateWithLifecycle()
+
                 EscudoSoberanoShell(
-                    uiState = uiState,
-                    onClearSharedPayload = viewModel::clearSharedPayload
+                    mainUiState = mainUiState,
+                    escudoUiState = escudoUiState,
+                    escudoViewModel = escudoViewModel,
+                    onClearSharedPayload = mainViewModel::clearSharedPayload
                 )
             }
         }
@@ -82,14 +93,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshHardwarePosture()
+        mainViewModel.refreshHardwarePosture()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type == MIME_TEXT_PLAIN) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!sharedText.isNullOrBlank()) {
-                viewModel.onSharedTextReceived(sharedText)
+                mainViewModel.onSharedTextReceived(sharedText)
             }
         }
     }
@@ -101,7 +112,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun EscudoSoberanoShell(
-    uiState: MainUiState,
+    mainUiState: MainUiState,
+    escudoUiState: EscudoUiState,
+    escudoViewModel: EscudoViewModel,
     onClearSharedPayload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -109,8 +122,8 @@ fun EscudoSoberanoShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
-    LaunchedEffect(uiState.sharedPayload) {
-        if (uiState.sharedPayload != null) {
+    LaunchedEffect(mainUiState.sharedPayload) {
+        if (mainUiState.sharedPayload != null) {
             navigateToTab(navController, AnalizadorRoute)
         }
     }
@@ -205,19 +218,32 @@ fun EscudoSoberanoShell(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     composable<EscudoRoute> {
-                        EscudoScreen(posture = uiState.posture)
+                        EscudoScreen(
+                            uiState = escudoUiState,
+                            onDnsInputChanged = escudoViewModel::onDnsInputChanged,
+                            onSelectPresetDns = escudoViewModel::selectPresetDns,
+                            onApplyUpstreamDns = escudoViewModel::applyUpstreamDns,
+                            onManualDomainChanged = escudoViewModel::onManualDomainChanged,
+                            onAddManualDomain = escudoViewModel::addManualDomain,
+                            onImportHostsUri = escudoViewModel::importHostsFromUri,
+                            onExportHostsUri = escudoViewModel::exportHostsToUri,
+                            onToggleShowAllLogs = escudoViewModel::setShowAllLogs,
+                            onClearLogs = escudoViewModel::clearLogs,
+                            onVpnPermissionDenied = escudoViewModel::onVpnPermissionDenied,
+                            onDismissBanner = escudoViewModel::dismissStatusBanner
+                        )
                     }
                     composable<AnalizadorRoute> {
                         AnalizadorScreen(
-                            sharedPayload = uiState.sharedPayload,
+                            sharedPayload = mainUiState.sharedPayload,
                             onClearPayload = onClearSharedPayload
                         )
                     }
                     composable<BovedaRoute> {
-                        BovedaScreen(posture = uiState.posture)
+                        BovedaScreen(posture = mainUiState.posture)
                     }
                     composable<PerfilesRoute> {
-                        PerfilesScreen(posture = uiState.posture)
+                        PerfilesScreen(posture = mainUiState.posture)
                     }
                 }
             }

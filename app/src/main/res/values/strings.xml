@@ -11,8 +11,17 @@
     <string name="cd_nav_perfiles">Pestaña Perfiles</string>
     <string name="status_offline_sovereign">100% OFFLINE • CERO TELEMETRÍA</string>
     <string name="escudo_title">Cortafuegos DNS Local</string>
-    <string name="escudo_subtitle">Inspección local de paquetes UDP/53 mediante VpnService protegido. Sin servidores remotos ni registro externo.</string>
-    <string name="escudo_status_standby">EN ESPERA — LISTO PARA FASE 2</string>
+    <string name="escudo_subtitle">Inspección local de paquetes UDP/53 mediante VpnService en 10.0.0.2/32. Sin servidores remotos ni telemetría.</string>
+    <string name="escudo_activate_vpn">Activar Cortafuegos</string>
+    <string name="escudo_deactivate_vpn">Detener Cortafuegos</string>
+    <string name="escudo_vpn_denied">Permiso VPN rechazado por el usuario.</string>
+    <string name="escudo_dns_label">DNS saliente (IPv4)</string>
+    <string name="escudo_dns_apply">Aplicar DNS</string>
+    <string name="escudo_import_hosts">Importar .hosts/.txt</string>
+    <string name="escudo_export_hosts">Exportar lista</string>
+    <string name="escudo_manual_domain_hint">ej. tracker.ejemplo.com</string>
+    <string name="escudo_manual_domain_add">Bloquear</string>
+    <string name="escudo_logs_empty">Sin eventos DNS registrados aún. Activa el cortafuegos para inspeccionar consultas en tiempo real.</string>
     <string name="analizador_title">Analizador de Enlaces y Mensajes</string>
     <string name="analizador_subtitle">Verificación heurística local de URLs sospechosas, homógrafos Unicode y phishing sin consultas externas.</string>
     <string name="analizador_shared_prefix">Carga recibida por Intent ACTION_SEND:</string>
@@ -23,4 +32,5 @@
     <string name="perfiles_subtitle">Políticas de endurecimiento local, listas de bloqueo soberanas y exportación cifrada sin nube.</string>
     <string name="vpn_notification_channel_name">Cortafuegos DNS Soberano</string>
     <string name="vpn_notification_channel_desc">Estado operativo del túnel VPN local de filtrado DNS.</string>
+    <string name="vpn_notification_active_text">Cortafuegos DNS activo • Reenvío protegido hacia %1$s</string>
 </resources>

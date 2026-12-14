@@ -3,7 +3,9 @@ package ve.soberania.escudo.di
 import android.content.Context
 import androidx.room.Room
 import ve.soberania.escudo.data.local.EscudoDatabase
+import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.data.repository.OfflinePostureRepository
+import ve.soberania.escudo.domain.repository.FirewallRepository
 import ve.soberania.escudo.domain.repository.PostureRepository
 import ve.soberania.escudo.security.DeviceSecurityProbe
 
@@ -16,7 +18,9 @@ class AppContainer(context: Context) {
             appContext,
             EscudoDatabase::class.java,
             DATABASE_NAME
-        ).build()
+        )
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .build()
     }
 
     val deviceSecurityProbe: DeviceSecurityProbe by lazy {
@@ -27,6 +31,14 @@ class AppContainer(context: Context) {
         OfflinePostureRepository(
             securityProbe = deviceSecurityProbe,
             securityEventDao = database.securityEventDao()
+        )
+    }
+
+    val firewallRepository: FirewallRepository by lazy {
+        OfflineFirewallRepository(
+            context = appContext,
+            blockedDomainDao = database.blockedDomainDao(),
+            dnsLogDao = database.dnsLogDao()
         )
     }
 
