@@ -19,7 +19,7 @@ class AppContainer(context: Context) {
             EscudoDatabase::class.java,
             DATABASE_NAME
         )
-            .fallbackToDestructiveMigration(dropAllTables = true)
+            .addMigrations(EscudoDatabase.MIGRATION_1_2)
             .build()
     }
 
@@ -40,6 +40,10 @@ class AppContainer(context: Context) {
             blockedDomainDao = database.blockedDomainDao(),
             dnsLogDao = database.dnsLogDao()
         )
+    }
+
+    val heuristicEngine: ve.soberania.escudo.domain.heuristic.HeuristicEngine by lazy {
+        ve.soberania.escudo.domain.heuristic.HeuristicEngine()
     }
 
     private companion object {

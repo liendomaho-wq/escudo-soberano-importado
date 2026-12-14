@@ -40,6 +40,10 @@ class OfflinePostureRepository(
         )
     }
 
+    override fun observeRecentSecurityEvents(limit: Int): Flow<List<SecurityEventEntity>> {
+        return securityEventDao.observeRecentEvents(limit)
+    }
+
     override suspend fun refreshHardwareChecks() {
         val inspected = withContext(Dispatchers.Default) {
             securityProbe.inspectCapabilities()

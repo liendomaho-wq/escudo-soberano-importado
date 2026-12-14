@@ -38,6 +38,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import ve.soberania.escudo.ui.AnalizadorUiState
+import ve.soberania.escudo.ui.AnalizadorViewModel
 import ve.soberania.escudo.ui.EscudoUiState
 import ve.soberania.escudo.ui.EscudoViewModel
 import ve.soberania.escudo.ui.MainUiState
@@ -65,21 +67,34 @@ class MainActivity : ComponentActivity() {
         EscudoViewModel.Factory(appContainer.firewallRepository)
     }
 
+    private val analizadorViewModel: AnalizadorViewModel by viewModels {
+        val appContainer = (application as EscudoSoberanoApp).container
+        AnalizadorViewModel.Factory(
+            heuristicEngine = appContainer.heuristicEngine,
+            postureRepository = appContainer.postureRepository
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
 
         setContent {
             EscudoSoberanoTheme {
                 val mainUiState by mainViewModel.uiState.collectAsStateWithLifecycle()
                 val escudoUiState by escudoViewModel.uiState.collectAsStateWithLifecycle()
+                val analizadorUiState by analizadorViewModel.uiState.collectAsStateWithLifecycle()
 
                 EscudoSoberanoShell(
                     mainUiState = mainUiState,
                     escudoUiState = escudoUiState,
                     escudoViewModel = escudoViewModel,
-                    onClearSharedPayload = mainViewModel::clearSharedPayload
+                    analizadorUiState = analizadorUiState,
+                    analizadorViewModel = analizadorViewModel,
+                    onConsumeShareNavigation = mainViewModel::clearSharedPayload
                 )
             }
         }
@@ -97,10 +112,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == MIME_TEXT_PLAIN) {
+        if (intent?.action == Intent.ACTION_SEND &&
+            (intent.type == MIME_TEXT_PLAIN || intent.type?.startsWith("text/") == true)
+        ) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
             if (!sharedText.isNullOrBlank()) {
                 mainViewModel.onSharedTextReceived(sharedText)
+                analizadorViewModel.analyzeSharedPayload(sharedText)
             }
         }
     }
@@ -115,7 +134,9 @@ fun EscudoSoberanoShell(
     mainUiState: MainUiState,
     escudoUiState: EscudoUiState,
     escudoViewModel: EscudoViewModel,
-    onClearSharedPayload: () -> Unit,
+    analizadorUiState: AnalizadorUiState,
+    analizadorViewModel: AnalizadorViewModel,
+    onConsumeShareNavigation: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val navController = rememberNavController()
@@ -125,6 +146,7 @@ fun EscudoSoberanoShell(
     LaunchedEffect(mainUiState.sharedPayload) {
         if (mainUiState.sharedPayload != null) {
             navigateToTab(navController, AnalizadorRoute)
+            onConsumeShareNavigation()
         }
     }
 
@@ -235,8 +257,11 @@ fun EscudoSoberanoShell(
                     }
                     composable<AnalizadorRoute> {
                         AnalizadorScreen(
-                            sharedPayload = mainUiState.sharedPayload,
-                            onClearPayload = onClearSharedPayload
+                            uiState = analizadorUiState,
+                            onInputChanged = analizadorViewModel::onInputChanged,
+                            onPasteText = analizadorViewModel::pasteFromClipboard,
+                            onClearAll = analizadorViewModel::clearAll,
+                            onAnalyzeClick = analizadorViewModel::analyzeCurrentInput
                         )
                     }
                     composable<BovedaRoute> {
