@@ -9,7 +9,6 @@
     <string name="cd_nav_analizador">Pestaña Analizador</string>
     <string name="cd_nav_boveda">Pestaña Bóveda</string>
     <string name="cd_nav_perfiles">Pestaña Auditoría y Perfiles</string>
-    <string name="status_offline_sovereign">100% OFFLINE • CERO TELEMETRÍA</string>
     <string name="escudo_title">Cortafuegos DNS Local</string>
     <string name="escudo_subtitle">Inspección local UDP/53 en 10.0.0.2/32. Filtrado 100 % local • Cero telemetría (solo las consultas permitidas usan tu DNS configurado cuando hay red).</string>
     <string name="escudo_activate_vpn">Activar Cortafuegos</string>

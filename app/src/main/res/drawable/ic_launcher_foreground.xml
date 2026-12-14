@@ -1,8 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_launcher_art_1797271945096"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Architectural Octagonal / Beveled Monolith Backing -->
+    <path
+        android:fillColor="#0D1826"
+        android:pathData="M30,24 L80,24 L84,28 L84,78 L78,84 L28,84 L24,80 L24,30 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#00E5FF" />
+
+    <!-- Data-bus Traces (Left & Right Circuit Feeds) -->
+    <path
+        android:pathData="M24,42 L31,42 M24,54 L29,54 M24,66 L31,66 M77,42 L84,42 M79,54 L84,54 M77,66 L84,66"
+        android:strokeWidth="1.4"
+        android:strokeColor="#00A8BD" />
+
+    <!-- Geometric 'E' Monogram (Left Column, Ice-White) -->
+    <path
+        android:fillColor="#E6F1F8"
+        android:pathData="M34,37 L51,37 L51,43 L40,43 L40,51 L49,51 L49,57 L40,57 L40,65 L51,65 L51,71 L34,71 Z" />
+
+    <!-- Precision Diagonal Telemetry Cut (Electric Cyan) -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M52,33 L56,33 L50,75 L46,75 Z" />
+
+    <!-- Geometric 'S' Monogram (Right Column, Electric Cyan) -->
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M58,37 L74,37 L74,43 L64,43 L64,51 L74,51 L74,71 L57,71 L57,65 L68,65 L68,57 L58,57 Z" />
+
+    <!-- Corner Calibration Ticks -->
+    <path
+        android:pathData="M28,28 L34,28 M28,28 L28,34 M80,80 L74,80 M80,80 L80,74"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFB300" />
+</vector>

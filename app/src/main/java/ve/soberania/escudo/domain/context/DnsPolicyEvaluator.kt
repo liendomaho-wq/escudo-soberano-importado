@@ -26,7 +26,7 @@ object DnsPolicyEvaluator {
     )
 
     private val TRACKER_KEYWORDS = listOf(
-        "ads.", "adservice", "adsystem", "analytics", "telemetry", "metrics.",
+        "adservice", "adsystem", "analytics", "telemetry", "metrics.",
         "pixel.", "tracker.", "tracking.", "beacon.", "doubleclick", "crashlytics",
         "appsflyer", "adjust.", "branch.io", "mixpanel", "amplitude", "fingerprint"
     )
@@ -168,9 +168,18 @@ object DnsPolicyEvaluator {
     }
 
     fun isTelemetryOrTrackerPattern(normalizedDomain: String): Boolean {
+        if (isAdsSubdomainLabel(normalizedDomain)) {
+            return true
+        }
         return TRACKER_KEYWORDS.any { keyword ->
             normalizedDomain.contains(keyword)
         }
+    }
+
+    fun isAdsSubdomainLabel(normalizedDomain: String): Boolean {
+        return normalizedDomain == "ads" ||
+            normalizedDomain.startsWith("ads.") ||
+            normalizedDomain.contains(".ads.")
     }
 
     fun isHighEntropyDgaDomain(normalizedDomain: String): Boolean {

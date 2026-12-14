@@ -2,8 +2,10 @@ package ve.soberania.escudo.domain.context
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -28,8 +30,13 @@ import ve.soberania.escudo.domain.HostsListParser
 import ve.soberania.escudo.domain.model.SecurityProfile
 import ve.soberania.escudo.service.dns.DnsPacketParser
 
+private val KEY_ACTIVE_PROFILE_PREF = stringPreferencesKey("active_security_profile")
+
 private val Context.contextProfileDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "escudo_context_profile_prefs"
+    name = "escudo_context_profile_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler {
+        preferencesOf(KEY_ACTIVE_PROFILE_PREF to SecurityProfile.TOTAL_ISOLATION.codeName)
+    }
 )
 
 sealed interface ContextProfileState {
@@ -60,8 +67,11 @@ class ContextManager(
         if (autoLoadFromStore) {
             scope.launch {
                 dataStore.data
-                    .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
-                    .map { prefs -> SecurityProfile.fromCodeName(prefs[KEY_ACTIVE_PROFILE]) }
+                    .map { prefs -> SecurityProfile.fromCodeName(prefs[KEY_ACTIVE_PROFILE_PREF]) }
+                    .catch {
+                        // Fallo de lectura / IOException -> fail-closed en Aislamiento Total
+                        emit(SecurityProfile.TOTAL_ISOLATION)
+                    }
                     .collect { persistedProfile ->
                         profileMutex.withLock {
                             if (!hasLocalWrite) {
@@ -88,7 +98,7 @@ class ContextManager(
             _profileState.value = ContextProfileState.Ready(profile)
             withContext(Dispatchers.IO) {
                 dataStore.edit { prefs ->
-                    prefs[KEY_ACTIVE_PROFILE] = profile.codeName
+                    prefs[KEY_ACTIVE_PROFILE_PREF] = profile.codeName
                 }
             }
         }
@@ -147,7 +157,4 @@ class ContextManager(
         )
     }
 
-    private companion object {
-        val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_security_profile")
-    }
 }

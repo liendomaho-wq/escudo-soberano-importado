@@ -3,6 +3,7 @@ package ve.soberania.escudo.di
 import android.content.Context
 import androidx.room.Room
 import ve.soberania.escudo.data.local.EscudoDatabase
+import ve.soberania.escudo.data.local.OnboardingPreferences
 import ve.soberania.escudo.data.repository.EncryptedVaultRepository
 import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.data.repository.OfflinePostureRepository
@@ -19,6 +20,10 @@ import ve.soberania.escudo.security.vault.VaultCryptoManager
 class AppContainer(context: Context) {
 
     private val appContext: Context = context.applicationContext
+
+    val onboardingPreferences: OnboardingPreferences by lazy {
+        OnboardingPreferences(appContext)
+    }
 
     val database: EscudoDatabase by lazy {
         Room.databaseBuilder(

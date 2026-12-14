@@ -2,6 +2,7 @@ package ve.soberania.escudo.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,12 +19,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
@@ -31,7 +32,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,6 +42,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -50,11 +52,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ve.soberania.escudo.R
 import ve.soberania.escudo.data.local.SecurityEventEntity
+import ve.soberania.escudo.domain.heuristic.AttackVector
 import ve.soberania.escudo.domain.heuristic.HeuristicAnalysisResult
+import ve.soberania.escudo.domain.heuristic.HeuristicEngine
 import ve.soberania.escudo.domain.heuristic.HeuristicFinding
 import ve.soberania.escudo.domain.heuristic.RiskLevel
 import ve.soberania.escudo.ui.AnalizadorUiState
+import ve.soberania.escudo.ui.theme.AmberWarning
+import ve.soberania.escudo.ui.theme.CriticalRed
+import ve.soberania.escudo.ui.theme.CyberCyan
 import ve.soberania.escudo.ui.theme.EscudoMonoTypography
+import ve.soberania.escudo.ui.theme.TacticalBorderSubtle
+import ve.soberania.escudo.ui.theme.TacticalVoid
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -77,6 +86,13 @@ fun AnalizadorScreen(
         RiskLevel.BAJO, null -> MaterialTheme.colorScheme.primary
     }
 
+    val statusBadge = when (uiState.analysisResult?.riskLevel) {
+        RiskLevel.CRITICO -> "AMENAZA CRÍTICA // OFFLINE"
+        RiskLevel.MEDIO -> "RIESGO ELEVADO // OFFLINE"
+        RiskLevel.BAJO -> "PERFIL LIMPIO // OFFLINE"
+        null -> "ESCANER HEURÍSTICO // OFFLINE"
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -93,7 +109,8 @@ fun AnalizadorScreen(
             TacticalScreenHeader(
                 moduleTitle = stringResource(R.string.analizador_title),
                 moduleSubtitle = stringResource(R.string.analizador_subtitle),
-                icon = Icons.Filled.Policy,
+                icon = Icons.AutoMirrored.Filled.ManageSearch,
+                statusBadgeText = statusBadge,
                 accentColor = currentRiskColor
             )
 
@@ -279,8 +296,9 @@ private fun VerdictCard(
         RiskLevel.MEDIO -> Icons.Filled.WarningAmber
         RiskLevel.CRITICO -> Icons.Filled.ErrorOutline
     }
+    val xray = remember(result) { computeTokenXRay(result) }
 
-    TacticalSectionCard(title = "VEREDICTO HEURÍSTICO LOCAL") {
+    TacticalSectionCard(title = "VEREDICTO HEURÍSTICO Y RADIOGRAFÍA DE TOKENS") {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -319,14 +337,7 @@ private fun VerdictCard(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                LinearProgressIndicator(
-                    progress = { (result.score / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp),
-                    color = riskColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerLowest
-                )
+                SegmentedThreatBarCanvas(score = result.score)
 
                 if (auditLogged) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -336,6 +347,51 @@ private fun VerdictCard(
                         color = riskColor
                     )
                 }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Structural Token X-Ray
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("analizador_xray_panel"),
+            shape = MaterialTheme.shapes.small,
+            color = TacticalVoid,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "RADIOGRAFÍA ESTRUCTURAL DE TOKENS",
+                    style = EscudoMonoTypography.badgeTiny,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                TacticalTelemetryRow(
+                    label = "Protocolo",
+                    value = xray.protocolLabel,
+                    valueColor = xray.protocolColor
+                )
+                TacticalTelemetryRow(
+                    label = "Host principal",
+                    value = xray.primaryHost
+                )
+                TacticalTelemetryRow(
+                    label = "Entropía de Shannon",
+                    value = xray.entropyLabel,
+                    valueColor = xray.entropyColor
+                )
+                TacticalTelemetryRow(
+                    label = "Detección Punycode / Unicode",
+                    value = xray.punycodeLabel,
+                    valueColor = xray.punycodeColor
+                )
+                TacticalTelemetryRow(
+                    label = "Urgencia / Smishing",
+                    value = xray.urgencyLabel,
+                    valueColor = xray.urgencyColor
+                )
             }
         }
 
@@ -390,6 +446,95 @@ private fun VerdictCard(
             }
         }
     }
+}
+
+@Composable
+private fun SegmentedThreatBarCanvas(score: Int) {
+    val segments = 20
+    val clamped = score.coerceIn(0, 100)
+    val litSegments = ((clamped / 100f) * segments).toInt().let { count ->
+        if (clamped > 0 && count == 0) 1 else count
+    }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(18.dp)
+    ) {
+        val gap = 3.dp.toPx()
+        val segW = (size.width - gap * (segments - 1)) / segments
+        for (i in 0 until segments) {
+            val active = i < litSegments
+            val bandColor = when {
+                i >= 13 -> CriticalRed
+                i >= 6 -> AmberWarning
+                else -> CyberCyan
+            }
+            drawRect(
+                color = if (active) bandColor else TacticalBorderSubtle,
+                topLeft = Offset(i * (segW + gap), 0f),
+                size = Size(segW, size.height)
+            )
+        }
+    }
+}
+
+private data class TokenXRaySummary(
+    val protocolLabel: String,
+    val protocolColor: Color,
+    val primaryHost: String,
+    val entropyLabel: String,
+    val entropyColor: Color,
+    val punycodeLabel: String,
+    val punycodeColor: Color,
+    val urgencyLabel: String,
+    val urgencyColor: Color
+)
+
+private fun computeTokenXRay(result: HeuristicAnalysisResult): TokenXRaySummary {
+    val firstUrl = result.extractedUrls.firstOrNull().orEmpty()
+    val (protocolLabel, protocolColor) = when {
+        firstUrl.startsWith("https://", ignoreCase = true) -> "HTTPS" to CyberCyan
+        firstUrl.startsWith("http://", ignoreCase = true) -> "HTTP (SIN CIFRAR)" to AmberWarning
+        result.inspectedDomains.isNotEmpty() -> "DOMINIO DIRECTO" to AmberWarning
+        else -> "SIN URL" to CyberCyan
+    }
+
+    val primaryHost = result.inspectedDomains.firstOrNull() ?: "NINGUNO"
+    val entropyEngine = HeuristicEngine()
+    val mainLabel = primaryHost.split('.').firstOrNull { it != "www" && it.isNotEmpty() }.orEmpty()
+    val entropyVal = if (mainLabel.isNotEmpty()) {
+        entropyEngine.calculateShannonEntropy(mainLabel)
+    } else {
+        0.0
+    }
+    val hasHighEntropy = result.findings.any { it.vector == AttackVector.HIGH_SHANNON_ENTROPY }
+    val entropyLabel = if (mainLabel.isNotEmpty()) {
+        String.format(Locale.US, "%.2f bits/char", entropyVal)
+    } else {
+        "N/A"
+    }
+    val entropyColor = if (hasHighEntropy) CriticalRed else CyberCyan
+
+    val hasHomograph = result.findings.any { it.vector == AttackVector.HOMOGRAPH_PUNYCODE }
+    val punycodeLabel = if (hasHomograph) "DETECTADO (xn-- / MIXTO)" else "LIMPIO"
+    val punycodeColor = if (hasHomograph) CriticalRed else CyberCyan
+
+    val hasUrgency = result.findings.any { it.vector == AttackVector.SPANISH_SOCIAL_ENGINEERING }
+    val urgencyLabel = if (hasUrgency) "PATRÓN DETECTADO" else "NO DETECTADA"
+    val urgencyColor = if (hasUrgency) AmberWarning else CyberCyan
+
+    return TokenXRaySummary(
+        protocolLabel = protocolLabel,
+        protocolColor = protocolColor,
+        primaryHost = primaryHost,
+        entropyLabel = entropyLabel,
+        entropyColor = entropyColor,
+        punycodeLabel = punycodeLabel,
+        punycodeColor = punycodeColor,
+        urgencyLabel = urgencyLabel,
+        urgencyColor = urgencyColor
+    )
 }
 
 @Composable

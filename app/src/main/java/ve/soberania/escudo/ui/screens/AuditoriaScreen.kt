@@ -6,11 +6,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,13 +29,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PublicOff
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WifiProtectedSetup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -121,6 +125,8 @@ fun AuditoriaScreen(
         onConsumeSharePdf()
     }
 
+    val activeAccent = profileAccentColor(uiState.activeProfile)
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -138,7 +144,10 @@ fun AuditoriaScreen(
                 moduleTitle = stringResource(R.string.auditoria_title),
                 moduleSubtitle = stringResource(R.string.auditoria_subtitle),
                 icon = Icons.Filled.Tune,
-                accentColor = profileAccentColor(uiState.activeProfile)
+                statusBadgeText = "CONTEXTO // ${uiState.activeProfile.displayName.uppercase(Locale.ROOT)}",
+                accentColor = activeAccent,
+                secondaryBadgeText = "REPORTE A4 + SHA-256",
+                secondaryBadgeColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             AnimatedVisibility(visible = uiState.statusMessage != null || uiState.errorMessage != null) {
@@ -213,7 +222,7 @@ fun AuditoriaScreen(
             )
 
             BlockedIncidentsPreviewCard(
-                recentBlockedLogs = uiState.recentBlockedLogs
+                previewBlockedLogs = uiState.previewBlockedLogs
             )
         }
     }
@@ -324,7 +333,7 @@ private fun ProfileSelectorCard(
                 val selected = !isProfileLoading && profile == activeProfile
                 val accent = profileAccentColor(profile)
                 val icon = when (profile) {
-                    SecurityProfile.STANDARD -> Icons.Filled.Shield
+                    SecurityProfile.STANDARD -> Icons.Filled.Lan
                     SecurityProfile.PUBLIC_TRANSIT -> Icons.Filled.WifiProtectedSetup
                     SecurityProfile.TOTAL_ISOLATION -> Icons.Filled.PublicOff
                 }
@@ -344,55 +353,71 @@ private fun ProfileSelectorCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .height(IntrinsicSize.Min)
                     ) {
-                        RadioButton(
-                            selected = selected,
-                            enabled = !isProfileLoading,
-                            onClick = { onSelectProfile(profile) },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = accent,
-                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        // Side active vertical indicator bar
+                        Box(
+                            modifier = Modifier
+                                .width(5.dp)
+                                .fillMaxHeight()
+                                .background(
+                                    if (selected) accent else MaterialTheme.colorScheme.outlineVariant
+                                )
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = profile.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                if (selected) {
-                                    Text(
-                                        text = "ACTIVO",
-                                        style = EscudoMonoTypography.badgeTiny,
-                                        color = accent
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = profile.shortDescription,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                enabled = !isProfileLoading,
+                                onClick = { onSelectProfile(profile) },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = accent,
+                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = accent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = profile.displayName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    if (selected) {
+                                        Text(
+                                            text = "ACTIVO",
+                                            style = EscudoMonoTypography.badgeTiny,
+                                            color = accent
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = profile.shortDescription,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -520,7 +545,7 @@ private fun WhitelistManagerCard(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.VerifiedUser,
+                                    imageVector = Icons.Filled.TaskAlt,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
@@ -728,12 +753,12 @@ private fun AuditMetricsAndPdfCard(
 
 @Composable
 private fun BlockedIncidentsPreviewCard(
-    recentBlockedLogs: List<DnsLogEntity>
+    previewBlockedLogs: List<DnsLogEntity>
 ) {
     val dateFormatter = remember { SimpleDateFormat("dd/MM HH:mm:ss", Locale.US) }
 
-    TacticalSectionCard(title = "ÚLTIMOS INCIDENTES BLOQUEADOS (${recentBlockedLogs.size})") {
-        if (recentBlockedLogs.isEmpty()) {
+    TacticalSectionCard(title = "ÚLTIMOS ${previewBlockedLogs.size} EVENTOS BLOQUEADOS") {
+        if (previewBlockedLogs.isEmpty()) {
             Text(
                 text = "Sin bloqueos DNS registrados aún. Cambia de perfil o activa el cortafuegos para auditar eventos.",
                 style = MaterialTheme.typography.bodySmall,
@@ -741,7 +766,7 @@ private fun BlockedIncidentsPreviewCard(
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                recentBlockedLogs.take(20).forEachIndexed { idx, log ->
+                previewBlockedLogs.forEachIndexed { idx, log ->
                     if (idx > 0) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }

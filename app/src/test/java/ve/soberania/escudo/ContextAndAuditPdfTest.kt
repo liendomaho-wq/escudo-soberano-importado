@@ -6,11 +6,22 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -22,6 +33,7 @@ import org.robolectric.annotation.Config
 import ve.soberania.escudo.data.local.BlockedDomainEntity
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.data.local.EscudoDatabase
+import ve.soberania.escudo.data.local.OnboardingPreferences
 import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.domain.context.ContextManager
 import ve.soberania.escudo.domain.context.ContextProfileState
@@ -30,8 +42,10 @@ import ve.soberania.escudo.domain.model.SecurityProfile
 import ve.soberania.escudo.domain.report.AuditPdfGenerator
 import ve.soberania.escudo.domain.report.AuditReportData
 import ve.soberania.escudo.domain.report.PdfDocumentWriter
+import ve.soberania.escudo.ui.OnboardingViewModel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import java.security.MessageDigest
 
@@ -659,5 +673,115 @@ class ContextAndAuditPdfTest {
         // Session cleanup deletes cached temporary report
         generator.clearCachedReports()
         assertEquals(0, reportsDir.listFiles()?.count { it.isFile })
+    }
+
+    @Test
+    fun publicTransitAdsRuleMatchesExactAdsLabelWithoutFalsePositivesOnDownloadsOrUploads() {
+        assertTrue(
+            DnsPolicyEvaluator.evaluate(
+                domain = "downloads.portal.com",
+                profile = SecurityProfile.PUBLIC_TRANSIT,
+                isBlacklisted = false,
+                isWhitelisted = false
+            ).allowed
+        )
+        assertTrue(
+            DnsPolicyEvaluator.evaluate(
+                domain = "uploads.gob.ve",
+                profile = SecurityProfile.PUBLIC_TRANSIT,
+                isBlacklisted = false,
+                isWhitelisted = false
+            ).allowed
+        )
+
+        val adsPrefix = DnsPolicyEvaluator.evaluate(
+            domain = "ads.ejemplo.com",
+            profile = SecurityProfile.PUBLIC_TRANSIT,
+            isBlacklisted = false,
+            isWhitelisted = false
+        )
+        assertFalse(adsPrefix.allowed)
+        assertEquals(DnsLogEntity.CATEGORY_TRACKER, adsPrefix.threatCategory)
+
+        val adsMiddle = DnsPolicyEvaluator.evaluate(
+            domain = "eu.ads.ejemplo.com",
+            profile = SecurityProfile.PUBLIC_TRANSIT,
+            isBlacklisted = false,
+            isWhitelisted = false
+        )
+        assertFalse(adsMiddle.allowed)
+        assertEquals(DnsLogEntity.CATEGORY_TRACKER, adsMiddle.threatCategory)
+    }
+
+    @Test
+    fun dataStoreIoExceptionFallsBackFailClosedToTotalIsolation() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, EscudoDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+
+        val failingStore = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> = flow {
+                throw IOException("Simulated disk read failure")
+            }
+
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                throw IOException("Simulated disk write failure")
+            }
+        }
+
+        try {
+            val manager = ContextManager(
+                context = context,
+                blockedDomainDao = database.blockedDomainDao(),
+                whitelistDao = database.whitelistDao(),
+                dataStore = failingStore
+            )
+            val profile = manager.awaitLoadedProfile()
+            assertEquals(SecurityProfile.TOTAL_ISOLATION, profile)
+            assertFalse(manager.evaluateDnsQuery("noticias.ejemplo.org").allowed)
+        } finally {
+            database.close()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun onboardingPreferencesAndViewModelPersistCompletionAndSupportHelpReopen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsFile = File(context.filesDir, "test_onboarding_${System.nanoTime()}.preferences_pb")
+        val testDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(testDispatcher)
+
+        try {
+            runTest(testDispatcher) {
+                val dataStore = PreferenceDataStoreFactory.create(produceFile = { prefsFile })
+                val onboardingPrefs = OnboardingPreferences(context = context, dataStore = dataStore)
+                assertFalse(onboardingPrefs.isOnboardingCompleted.first())
+
+                val vm = OnboardingViewModel(onboardingPrefs)
+                val initialState = vm.uiState.first { !it.isLoading }
+                assertTrue(initialState.showOnboarding)
+                assertFalse(initialState.isReopenedFromHelp)
+
+                vm.completeOnboarding()
+                advanceUntilIdle()
+                val afterComplete = vm.uiState.first { !it.showOnboarding }
+                assertFalse(afterComplete.showOnboarding)
+                assertTrue(onboardingPrefs.isOnboardingCompleted.first())
+
+                vm.reopenOnboarding()
+                val reopened = vm.uiState.first { it.showOnboarding }
+                assertTrue(reopened.showOnboarding)
+                assertTrue(reopened.isReopenedFromHelp)
+
+                vm.dismissReopenedOnboarding()
+                val dismissed = vm.uiState.first { !it.showOnboarding }
+                assertFalse(dismissed.showOnboarding)
+            }
+        } finally {
+            Dispatchers.resetMain()
+            prefsFile.delete()
+        }
     }
 }

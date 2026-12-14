@@ -10,7 +10,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,12 +31,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PowerOff
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -63,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -72,16 +76,24 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.delay
 import ve.soberania.escudo.R
 import ve.soberania.escudo.domain.model.DecryptedVaultItem
 import ve.soberania.escudo.domain.model.SystemPosture
 import ve.soberania.escudo.domain.model.VaultCategory
 import ve.soberania.escudo.ui.BovedaUiState
 import ve.soberania.escudo.ui.VaultEditorDraft
+import ve.soberania.escudo.ui.theme.AmberWarning
+import ve.soberania.escudo.ui.theme.CriticalRed
+import ve.soberania.escudo.ui.theme.CyberCyan
 import ve.soberania.escudo.ui.theme.EscudoMonoTypography
+import ve.soberania.escudo.ui.theme.TacticalBorderSubtle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val KEYSTORE_AUTH_WINDOW_MS = 15_000L
+private const val CLIPBOARD_CLEAR_WINDOW_MS = 30_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -131,6 +143,17 @@ fun BovedaScreen(
         }
     }
 
+    val headerColor = when {
+        uiState.isKeyInvalidated -> MaterialTheme.colorScheme.error
+        uiState.isUnlocked -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.tertiary
+    }
+    val statusBadge = when {
+        uiState.isKeyInvalidated -> "CLAVE INVALIDADA // KEYSTORE"
+        uiState.isUnlocked -> "CELDAS DESCIFRADAS // AES-256-GCM"
+        else -> "MEMORIA SELLADA // AES-256-GCM"
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -147,12 +170,11 @@ fun BovedaScreen(
             TacticalScreenHeader(
                 moduleTitle = stringResource(R.string.boveda_title),
                 moduleSubtitle = stringResource(R.string.boveda_subtitle),
-                icon = if (uiState.isUnlocked) Icons.Filled.LockOpen else Icons.Filled.Lock,
-                accentColor = when {
-                    uiState.isKeyInvalidated -> MaterialTheme.colorScheme.error
-                    uiState.isUnlocked -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.tertiary
-                }
+                icon = if (uiState.isUnlocked) Icons.Filled.DeveloperBoard else Icons.Filled.Memory,
+                statusBadgeText = statusBadge,
+                accentColor = headerColor,
+                secondaryBadgeText = "FLAG_SECURE ACTIVO",
+                secondaryBadgeColor = CyberCyan
             )
 
             AnimatedVisibility(visible = uiState.statusMessage != null || uiState.errorMessage != null) {
@@ -326,10 +348,41 @@ private fun LockedVaultView(
     posture: SystemPosture,
     onUnlockClick: () -> Unit
 ) {
-    TacticalSectionCard(title = "BÓVEDA SELLADA POR HARDWARE") {
+    TacticalSectionCard(title = "CELDAS CRIPTOGRÁFICAS SELLADAS") {
+        // Architectural Crypto Cell Grid Preview
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            repeat(4) { idx ->
+                val activeCell = idx < uiState.encryptedItemCount.coerceAtMost(4)
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(26.dp),
+                    shape = MaterialTheme.shapes.extraSmall,
+                    color = if (activeCell) CyberCyan.copy(alpha = 0.14f) else TacticalBorderSubtle,
+                    border = BorderStroke(
+                        1.dp,
+                        if (activeCell) CyberCyan.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
+                    )
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (activeCell) "AES-256" else "LIBRE",
+                            style = EscudoMonoTypography.badgeTiny,
+                            color = if (activeCell) CyberCyan else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         TacticalTelemetryRow(
-            label = "Estado de acceso",
-            value = if (uiState.isKeyInvalidated) "CLAVE INVALIDADA" else "BLOQUEADA",
+            label = "Estado de memoria",
+            value = if (uiState.isKeyInvalidated) "CLAVE INVALIDADA" else "SELLADA",
             valueColor = if (uiState.isKeyInvalidated) {
                 MaterialTheme.colorScheme.error
             } else {
@@ -344,7 +397,7 @@ private fun LockedVaultView(
         TacticalTelemetryRow(
             label = "Almacén de claves",
             value = if (posture.isHardwareKeystoreReady) {
-                "AndroidKeyStore AES-256-GCM (15 s)"
+                "AndroidKeyStore // AES-256-GCM"
             } else {
                 "NO DISPONIBLE"
             },
@@ -355,9 +408,8 @@ private fun LockedVaultView(
             }
         )
         TacticalTelemetryRow(
-            label = "Protección de pantalla",
-            value = "FLAG_SECURE PERMANENTE",
-            valueColor = MaterialTheme.colorScheme.primary
+            label = "Ventana de autenticación",
+            value = "15 s HARDWARE AUTH"
         )
         TacticalTelemetryRow(
             label = "Autobloqueo en segundo plano",
@@ -423,14 +475,22 @@ private fun UnlockedVaultView(
     onImportDocumentClick: () -> Unit,
     onRequestDeleteItem: (DecryptedVaultItem) -> Unit
 ) {
-    TacticalSectionCard(title = "SESIÓN SEGURA ACTIVA") {
+    var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(uiState.unlockedAtEpochMs, uiState.clipboardCopiedAtEpochMs) {
+        while (true) {
+            nowEpochMs = System.currentTimeMillis()
+            delay(200L)
+        }
+    }
+
+    TacticalSectionCard(title = "SESIÓN HARDWARE ACTIVA // TEMPORIZADORES") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Surface(
-                shape = MaterialTheme.shapes.small,
+                shape = MaterialTheme.shapes.extraSmall,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
             ) {
@@ -439,14 +499,14 @@ private fun UnlockedVaultView(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Shield,
+                        imageVector = Icons.Filled.Key,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "FLAG_SECURE • KEYSTORE 15s",
+                        text = "KEYSTORE // AES-256-GCM",
                         style = EscudoMonoTypography.badgeTiny,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -460,12 +520,47 @@ private fun UnlockedVaultView(
                     .testTag("boveda_lock_now_button")
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Lock,
+                    imageVector = Icons.Filled.PowerOff,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(stringResource(R.string.boveda_lock_now))
+            }
+        }
+
+        // Live Keystore 15s Auth Window Decay Bar
+        uiState.unlockedAtEpochMs?.let { unlockedAt ->
+            val remainingMs = (KEYSTORE_AUTH_WINDOW_MS - (nowEpochMs - unlockedAt)).coerceAtLeast(0L)
+            val progress = (remainingMs / KEYSTORE_AUTH_WINDOW_MS.toFloat()).coerceIn(0f, 1f)
+            val barColor = when {
+                progress <= 0.25f -> CriticalRed
+                progress <= 0.55f -> AmberWarning
+                else -> CyberCyan
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            LinearDecayTimerBar(
+                label = "VENTANA KEYSTORE (15 s)",
+                remainingSeconds = (remainingMs + 999L) / 1000L,
+                progress = progress,
+                accentColor = barColor,
+                expiredLabel = "REAUTENTICACIÓN AL ESCRIBIR"
+            )
+        }
+
+        // Live 30s Sensitive Clipboard Decay Bar
+        uiState.clipboardCopiedAtEpochMs?.let { copiedAt ->
+            val remainingMs = (CLIPBOARD_CLEAR_WINDOW_MS - (nowEpochMs - copiedAt)).coerceAtLeast(0L)
+            if (remainingMs > 0L) {
+                val progress = (remainingMs / CLIPBOARD_CLEAR_WINDOW_MS.toFloat()).coerceIn(0f, 1f)
+                Spacer(modifier = Modifier.height(10.dp))
+                LinearDecayTimerBar(
+                    label = "PORTAPAPELES EFÍMERO (30 s)",
+                    remainingSeconds = (remainingMs + 999L) / 1000L,
+                    progress = progress,
+                    accentColor = AmberWarning,
+                    expiredLabel = "LIMPIO"
+                )
             }
         }
 
@@ -527,7 +622,7 @@ private fun UnlockedVaultView(
         }
     }
 
-    TacticalSectionCard(title = "REGISTROS DESCIFRADOS (${uiState.items.size})") {
+    TacticalSectionCard(title = "CELDAS DE DATOS DESCIFRADAS (${uiState.items.size})") {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -582,6 +677,43 @@ private fun UnlockedVaultView(
 }
 
 @Composable
+private fun LinearDecayTimerBar(
+    label: String,
+    remainingSeconds: Long,
+    progress: Float,
+    accentColor: Color,
+    expiredLabel: String
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = EscudoMonoTypography.badgeTiny,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = if (remainingSeconds > 0L) "${remainingSeconds}s" else expiredLabel,
+                style = EscudoMonoTypography.badgeTiny,
+                color = accentColor
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp),
+            color = accentColor,
+            trackColor = TacticalBorderSubtle
+        )
+    }
+}
+
+@Composable
 private fun VaultItemCard(
     item: DecryptedVaultItem,
     isRevealed: Boolean,
@@ -609,121 +741,133 @@ private fun VaultItemCard(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = item.category.displayName.uppercase(Locale.ROOT),
-                    style = EscudoMonoTypography.badgeTiny,
-                    color = categoryColor
-                )
-                Text(
-                    text = updatedText,
-                    style = EscudoMonoTypography.logSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(120.dp)
+                    .background(categoryColor)
             )
-
-            if (item.secondaryLabel.isNotBlank()) {
-                Text(
-                    text = item.secondaryLabel,
-                    style = EscudoMonoTypography.logSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (item.category == VaultCategory.DOCUMENTO) {
-                Text(
-                    text = "Tamaño: ${item.fileSizeBytes} bytes • Cifrado AES-256-GCM",
-                    style = EscudoMonoTypography.logSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                Surface(
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(12.dp)
+            ) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = MaterialTheme.colorScheme.surface
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isRevealed) item.secretContent else "••••••••••••••••",
-                        style = EscudoMonoTypography.addressMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        text = "${item.category.displayName.uppercase(Locale.ROOT)} // CELDA #${item.id}",
+                        style = EscudoMonoTypography.badgeTiny,
+                        color = categoryColor
+                    )
+                    Text(
+                        text = updatedText,
+                        style = EscudoMonoTypography.logSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
 
-            if (item.sha256Hex.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
+
                 Text(
-                    text = "SHA-256: ${item.sha256Hex.take(24)}...",
-                    style = EscudoMonoTypography.badgeTiny,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            }
 
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (item.secondaryLabel.isNotBlank()) {
+                    Text(
+                        text = item.secondaryLabel,
+                        style = EscudoMonoTypography.logSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (item.category != VaultCategory.DOCUMENTO) {
-                    IconButton(
-                        onClick = onToggleReveal,
-                        modifier = Modifier.testTag("boveda_toggle_reveal_${item.id}")
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (item.category == VaultCategory.DOCUMENTO) {
+                    Text(
+                        text = "Tamaño: ${item.fileSizeBytes} bytes • Cifrado AES-256-GCM",
+                        style = EscudoMonoTypography.logSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.extraSmall,
+                        color = MaterialTheme.colorScheme.surface
                     ) {
-                        Icon(
-                            imageVector = if (isRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (isRevealed) "Ocultar secreto" else "Mostrar secreto",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = onCopySecret,
-                        modifier = Modifier.testTag("boveda_copy_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.ContentCopy,
-                            contentDescription = "Copiar secreto como sensible",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.testTag("boveda_edit_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = "Editar registro",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            text = if (isRevealed) item.secretContent else "••••••••••••••••",
+                            style = EscudoMonoTypography.addressMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         )
                     }
                 }
-                IconButton(
-                    onClick = onRequestDelete,
-                    modifier = Modifier.testTag("boveda_delete_${item.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = "Eliminar registro",
-                        tint = MaterialTheme.colorScheme.error
+
+                if (item.sha256Hex.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "SHA-256: ${item.sha256Hex.take(24)}...",
+                        style = EscudoMonoTypography.badgeTiny,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (item.category != VaultCategory.DOCUMENTO) {
+                        IconButton(
+                            onClick = onToggleReveal,
+                            modifier = Modifier.testTag("boveda_toggle_reveal_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (isRevealed) "Ocultar secreto" else "Mostrar secreto",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(
+                            onClick = onCopySecret,
+                            modifier = Modifier.testTag("boveda_copy_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = "Copiar secreto como sensible",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onEdit,
+                            modifier = Modifier.testTag("boveda_edit_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = "Editar registro",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onRequestDelete,
+                        modifier = Modifier.testTag("boveda_delete_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = "Eliminar registro",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }

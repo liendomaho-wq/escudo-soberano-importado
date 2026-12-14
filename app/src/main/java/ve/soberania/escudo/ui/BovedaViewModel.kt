@@ -34,6 +34,8 @@ sealed interface PendingVaultAction {
 
 data class BovedaUiState(
     val isUnlocked: Boolean = false,
+    val unlockedAtEpochMs: Long? = null,
+    val clipboardCopiedAtEpochMs: Long? = null,
     val encryptedItemCount: Int = 0,
     val items: List<DecryptedVaultItem> = emptyList(),
     val selectedFilter: VaultCategory? = null,
@@ -53,6 +55,8 @@ data class BovedaUiState(
 
 private data class BovedaSessionState(
     val isUnlocked: Boolean = false,
+    val unlockedAtEpochMs: Long? = null,
+    val clipboardCopiedAtEpochMs: Long? = null,
     val items: List<DecryptedVaultItem> = emptyList(),
     val selectedFilter: VaultCategory? = null,
     val revealedItemIds: Set<Long> = emptySet(),
@@ -90,6 +94,8 @@ class BovedaViewModel(
 
         BovedaUiState(
             isUnlocked = session.isUnlocked,
+            unlockedAtEpochMs = if (session.isUnlocked) session.unlockedAtEpochMs else null,
+            clipboardCopiedAtEpochMs = session.clipboardCopiedAtEpochMs,
             encryptedItemCount = count,
             items = visibleItems,
             selectedFilter = session.selectedFilter,
@@ -120,6 +126,7 @@ class BovedaViewModel(
                 current.editorDraft != null
             current.copy(
                 isUnlocked = false,
+                unlockedAtEpochMs = null,
                 items = emptyList(),
                 revealedItemIds = emptySet(),
                 isEditorOpen = false,
@@ -137,10 +144,12 @@ class BovedaViewModel(
         val shouldRestoreSuspendedDraft = pending == null &&
             snapshot.isDraftEditorSuspended &&
             snapshot.editorDraft != null
+        val unlockedNow = System.currentTimeMillis()
 
         sessionState.update { current ->
             current.copy(
                 isUnlocked = true,
+                unlockedAtEpochMs = unlockedNow,
                 isEditorOpen = shouldRestoreSuspendedDraft,
                 isDraftEditorSuspended = if (shouldRestoreSuspendedDraft) false else current.isDraftEditorSuspended,
                 isBusy = true,
@@ -234,6 +243,7 @@ class BovedaViewModel(
                 current.editorDraft != null
             current.copy(
                 isUnlocked = false,
+                unlockedAtEpochMs = null,
                 items = emptyList(),
                 revealedItemIds = emptySet(),
                 isEditorOpen = false,
@@ -264,8 +274,10 @@ class BovedaViewModel(
     fun copySecretToClipboard(secret: String) {
         if (!sessionState.value.isUnlocked) return
         secureClipboardHelper.copySensitiveSecret(secret)
+        val copiedNow = System.currentTimeMillis()
         sessionState.update {
             it.copy(
+                clipboardCopiedAtEpochMs = copiedNow,
                 statusMessage = "Secreto copiado como sensible; se limpiará del portapapeles en 30 s."
             )
         }
