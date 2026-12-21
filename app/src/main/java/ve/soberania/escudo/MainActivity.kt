@@ -2,6 +2,7 @@ package ve.soberania.escudo
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -94,7 +95,26 @@ class MainActivity : FragmentActivity() {
 
     private val escudoViewModel: EscudoViewModel by viewModels {
         val appContainer = (application as EscudoSoberanoApp).container
-        EscudoViewModel.Factory(appContainer.firewallRepository)
+        EscudoViewModel.Factory(
+            firewallRepository = appContainer.firewallRepository,
+            dnsBypassDetector = appContainer.dnsBypassDetector,
+            batteryOptimizationChecker = {
+                val pm = getSystemService(PowerManager::class.java)
+                pm?.isIgnoringBatteryOptimizations(packageName) ?: true
+            },
+            blocklistSeeder = appContainer.defaultBlocklistSeeder,
+            devicePostureProbe = appContainer.devicePostureProbe,
+            panicModeController = ve.soberania.escudo.domain.panic.PanicModeController(
+                contextManager = appContainer.contextManager,
+                lockVault = { bovedaViewModel.lockVault() }
+            ),
+            installedAppAuditor = appContainer.installedAppAuditor,
+            appContext = applicationContext,
+            malwareSignatureStore = appContainer.malwareSignatureStore,
+            perAppFirewallStore = appContainer.perAppFirewallStore,
+            heuristicEngine = appContainer.heuristicEngine,
+            blocklistIndex = appContainer.blocklistIndex
+        )
     }
 
     private val analizadorViewModel: AnalizadorViewModel by viewModels {
@@ -190,6 +210,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         mainViewModel.refreshHardwarePosture()
+        escudoViewModel.refreshProtectionAdvisories()
     }
 
     override fun onPause() {
@@ -398,7 +419,20 @@ fun EscudoSoberanoShell(
                             onToggleShowAllLogs = escudoViewModel::setShowAllLogs,
                             onClearLogs = escudoViewModel::clearLogs,
                             onVpnPermissionDenied = escudoViewModel::onVpnPermissionDenied,
-                            onDismissBanner = escudoViewModel::dismissStatusBanner
+                            onDismissBanner = escudoViewModel::dismissStatusBanner,
+                            onRefreshSecurityIndex = escudoViewModel::refreshProtectionAdvisories,
+                            onActivatePanic = escudoViewModel::activatePanicMode,
+                            onToggleCategory = escudoViewModel::toggleBlocklistCategory,
+                            onScanApps = escudoViewModel::scanInstalledApps,
+                            onExpectedHashChanged = escudoViewModel::onExpectedHashChanged,
+                            onVerifyFile = escudoViewModel::verifyFileIntegrity,
+                            onImportSignatures = escudoViewModel::importMalwareSignatures,
+                            onQrPayloadChanged = escudoViewModel::onQrPayloadChanged,
+                            onEvaluateQr = { escudoViewModel.evaluateQrPayload() },
+                            onQrScanned = escudoViewModel::evaluateQrPayload,
+                            onFirewallQueryChanged = escudoViewModel::onFirewallQueryChanged,
+                            onLoadFirewallApps = escudoViewModel::loadFirewallApps,
+                            onToggleAppInternet = escudoViewModel::setAppInternetBlocked
                         )
                     }
                     composable<AnalizadorRoute> {
@@ -419,14 +453,29 @@ fun EscudoSoberanoShell(
                             onBiometricAuthError = bovedaViewModel::onBiometricAuthError,
                             onLockNow = bovedaViewModel::lockVault,
                             onSelectCategoryFilter = bovedaViewModel::selectCategoryFilter,
+                            onSearchQueryChanged = bovedaViewModel::onSearchQueryChanged,
                             onToggleRevealSecret = bovedaViewModel::toggleRevealSecret,
                             onCopySecret = bovedaViewModel::copySecretToClipboard,
                             onOpenNewEditor = bovedaViewModel::openNewItemEditor,
                             onOpenEditEditor = bovedaViewModel::openEditItemEditor,
                             onEditorDraftChanged = bovedaViewModel::updateEditorDraft,
+                            onGeneratePassword = bovedaViewModel::generatePasswordForDraft,
                             onDismissEditor = bovedaViewModel::dismissEditor,
                             onSaveSecretItem = bovedaViewModel::saveSecretItem,
                             onDocumentUriPicked = bovedaViewModel::onDocumentUriPicked,
+                            onOpenDocument = bovedaViewModel::requestOpenDocument,
+                            onRequestExportDocument = bovedaViewModel::requestExportDocument,
+                            onExportDocumentUriPicked = bovedaViewModel::onExportDocumentUriPicked,
+                            onOpenBackupExport = bovedaViewModel::openBackupExportDialog,
+                            onOpenBackupImport = bovedaViewModel::openBackupImportDialog,
+                            onDismissBackupDialog = bovedaViewModel::dismissBackupDialog,
+                            onBackupExportUriPicked = { uri, password ->
+                                bovedaViewModel.onBackupUriPicked(uri, password, exporting = true)
+                            },
+                            onBackupImportUriPicked = { uri, password ->
+                                bovedaViewModel.onBackupUriPicked(uri, password, exporting = false)
+                            },
+                            onConsumeOpenedDocument = bovedaViewModel::consumeOpenedDocument,
                             onRequestDeleteItem = bovedaViewModel::requestDeleteItem,
                             onConfirmDeleteItem = bovedaViewModel::confirmDeleteItem,
                             onDismissDeleteConfirmation = bovedaViewModel::dismissDeleteConfirmation,
@@ -453,7 +502,8 @@ fun EscudoSoberanoShell(
                             onRequestClearLogs = auditoriaViewModel::requestClearLogs,
                             onConfirmClearLogs = auditoriaViewModel::confirmClearLogs,
                             onDismissClearLogsConfirmation = auditoriaViewModel::dismissClearLogsConfirmation,
-                            onDismissMessages = auditoriaViewModel::dismissMessages
+                            onDismissMessages = auditoriaViewModel::dismissMessages,
+                            onReplayStartGuide = onOpenHelpOnboarding
                         )
                     }
                 }

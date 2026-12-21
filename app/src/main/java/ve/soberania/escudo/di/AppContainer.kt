@@ -7,8 +7,16 @@ import ve.soberania.escudo.data.local.OnboardingPreferences
 import ve.soberania.escudo.data.repository.EncryptedVaultRepository
 import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.data.repository.OfflinePostureRepository
+import ve.soberania.escudo.domain.blocklist.BlocklistIndex
+import ve.soberania.escudo.domain.blocklist.DefaultBlocklistSeeder
+import ve.soberania.escudo.security.DevicePostureProbe
+import ve.soberania.escudo.security.InstalledAppAuditor
+import ve.soberania.escudo.security.MalwareSignatureStore
+import ve.soberania.escudo.security.PerAppFirewallStore
 import ve.soberania.escudo.domain.context.ContextManager
 import ve.soberania.escudo.domain.heuristic.HeuristicEngine
+import ve.soberania.escudo.security.DnsBypassDetector
+import ve.soberania.escudo.security.vault.VaultTempDocumentStore
 import ve.soberania.escudo.domain.report.AuditPdfGenerator
 import ve.soberania.escudo.domain.repository.FirewallRepository
 import ve.soberania.escudo.domain.repository.PostureRepository
@@ -39,11 +47,46 @@ class AppContainer(context: Context) {
             .build()
     }
 
+    val blocklistIndex: BlocklistIndex by lazy { BlocklistIndex() }
+
+    val defaultBlocklistSeeder: DefaultBlocklistSeeder by lazy {
+        DefaultBlocklistSeeder(
+            context = appContext,
+            blockedDomainDao = database.blockedDomainDao(),
+            index = blocklistIndex
+        )
+    }
+
+    val malwareSignatureStore: MalwareSignatureStore by lazy {
+        MalwareSignatureStore(appContext)
+    }
+
+    val perAppFirewallStore: PerAppFirewallStore by lazy {
+        PerAppFirewallStore(appContext)
+    }
+
+    val installedAppAuditor: InstalledAppAuditor by lazy {
+        InstalledAppAuditor(appContext, malwareSignatureStore)
+    }
+
+    val devicePostureProbe: DevicePostureProbe by lazy {
+        DevicePostureProbe(appContext)
+    }
+
+    val dnsBypassDetector: DnsBypassDetector by lazy {
+        DnsBypassDetector(appContext)
+    }
+
+    val vaultTempDocumentStore: VaultTempDocumentStore by lazy {
+        VaultTempDocumentStore(appContext)
+    }
+
     val contextManager: ContextManager by lazy {
         ContextManager(
             context = appContext,
             blockedDomainDao = database.blockedDomainDao(),
-            whitelistDao = database.whitelistDao()
+            whitelistDao = database.whitelistDao(),
+            blocklistIndex = blocklistIndex
         )
     }
 
@@ -63,7 +106,8 @@ class AppContainer(context: Context) {
         OfflineFirewallRepository(
             context = appContext,
             blockedDomainDao = database.blockedDomainDao(),
-            dnsLogDao = database.dnsLogDao()
+            dnsLogDao = database.dnsLogDao(),
+            defaultBlocklistSeeder = defaultBlocklistSeeder
         )
     }
 
@@ -83,7 +127,8 @@ class AppContainer(context: Context) {
         EncryptedVaultRepository(
             context = appContext,
             vaultDao = database.vaultDao(),
-            cryptoManager = vaultCryptoManager
+            cryptoManager = vaultCryptoManager,
+            tempDocumentStore = vaultTempDocumentStore
         )
     }
 

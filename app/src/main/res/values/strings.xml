@@ -9,10 +9,10 @@
     <string name="cd_nav_analizador">Pestaña Analizador</string>
     <string name="cd_nav_boveda">Pestaña Bóveda</string>
     <string name="cd_nav_perfiles">Pestaña Auditoría y Perfiles</string>
-    <string name="escudo_title">Cortafuegos DNS Local</string>
-    <string name="escudo_subtitle">Inspección local UDP/53 en 10.0.0.2/32. Filtrado 100 % local • Cero telemetría (solo las consultas permitidas usan tu DNS configurado cuando hay red).</string>
-    <string name="escudo_activate_vpn">Activar Cortafuegos</string>
-    <string name="escudo_deactivate_vpn">Detener Cortafuegos</string>
+    <string name="escudo_title">Protección de navegación</string>
+    <string name="escudo_subtitle">Filtra sitios peligrosos, anuncios y rastreadores en tu teléfono, sin enviar tus datos a ningún servidor de Escudo Soberano.</string>
+    <string name="escudo_activate_vpn">Activar protección</string>
+    <string name="escudo_deactivate_vpn">Detener protección</string>
     <string name="escudo_vpn_denied">Permiso VPN rechazado por el usuario.</string>
     <string name="escudo_dns_label">DNS saliente (IPv4)</string>
     <string name="escudo_dns_apply">Aplicar DNS</string>
@@ -21,8 +21,8 @@
     <string name="escudo_manual_domain_hint">ej. tracker.ejemplo.com</string>
     <string name="escudo_manual_domain_add">Bloquear</string>
     <string name="escudo_logs_empty">Sin eventos DNS registrados aún. Activa el cortafuegos para inspeccionar consultas en tiempo real.</string>
-    <string name="analizador_title">Detector Heurístico Offline</string>
-    <string name="analizador_subtitle">Inspección determinista 100 % offline contra phishing, ataques homográficos, acortadores, DGA e ingeniería social en español.</string>
+    <string name="analizador_title">Revisor de mensajes y enlaces</string>
+    <string name="analizador_subtitle">Pega un SMS, WhatsApp o enlace sospechoso. El análisis ocurre en tu teléfono, sin internet y sin compartir el mensaje.</string>
     <string name="analizador_input_label">Mensaje SMS, texto o enlace sospechoso</string>
     <string name="analizador_input_placeholder">Pega aquí un enlace o mensaje recibido por SMS/WhatsApp...</string>
     <string name="analizador_paste">Pegar</string>
@@ -33,8 +33,8 @@
     <string name="analizador_clear_history">Limpiar historial local</string>
     <string name="analizador_clean_verdict">Sin vectores de ingeniería social ni anomalías estructurales detectadas en este análisis local.</string>
     <string name="analizador_empty_state">Pega o comparte un enlace o mensaje hacia Escudo Soberano para ejecutar las 4 reglas heurísticas sin conexión.</string>
-    <string name="boveda_title">Bóveda Cifrada Soberana</string>
-    <string name="boveda_subtitle">Almacenamiento cifrado AES-256-GCM en hardware (Android Keystore) protegido por biometría o credencial del dispositivo.</string>
+    <string name="boveda_title">Bóveda de secretos</string>
+    <string name="boveda_subtitle">Guarda claves, notas y documentos cifrados en tu teléfono. Se abre con tu huella o PIN y se bloquea al salir de la app.</string>
     <string name="boveda_unlock">Desbloquear Bóveda</string>
     <string name="boveda_lock_now">Bloquear ahora</string>
     <string name="boveda_prompt_title">Desbloquear Bóveda Soberana</string>
@@ -42,10 +42,10 @@
     <string name="boveda_new_secret">Nuevo registro</string>
     <string name="boveda_import_doc">Importar doc (≤512 KB)</string>
     <string name="boveda_empty_unlocked">No hay registros en esta categoría. Crea una credencial, una nota táctica o importa un documento cifrado.</string>
-    <string name="auditoria_title">Perfiles y Auditoría PDF</string>
-    <string name="auditoria_subtitle">Perfiles de contexto DNS en tiempo real, Lista Blanca local y reporte técnico PDF verificable sin conexión.</string>
+    <string name="auditoria_title">Perfiles y reporte</string>
+    <string name="auditoria_subtitle">Elige el nivel de protección, autoriza sitios de confianza y exporta un reporte PDF que puedes verificar sin conexión.</string>
     <string name="auditoria_export_pdf">Exportar Reporte Técnico PDF</string>
     <string name="vpn_notification_channel_name">Cortafuegos DNS Soberano</string>
     <string name="vpn_notification_channel_desc">Estado operativo del túnel VPN local de filtrado DNS.</string>
-    <string name="vpn_notification_active_text">Cortafuegos DNS activo • Reenvío protegido hacia %1$s</string>
+    <string name="vpn_notification_active_text">Protección activa • Consultas permitidas hacia %1$s</string>
 </resources>

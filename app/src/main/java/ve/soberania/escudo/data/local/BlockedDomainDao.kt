@@ -30,6 +30,15 @@ interface BlockedDomainDao {
     @Query("SELECT domain FROM blocked_domains ORDER BY domain ASC")
     suspend fun getAllDomainStrings(): List<String>
 
+    @Query("SELECT domain FROM blocked_domains WHERE source = :source")
+    suspend fun getDomainsBySource(source: String): List<String>
+
+    @Query("SELECT domain FROM blocked_domains WHERE source NOT LIKE 'DEFAULT%'")
+    suspend fun getCustomDomainStrings(): List<String>
+
+    @Query("SELECT COUNT(*) FROM blocked_domains WHERE source LIKE 'DEFAULT%'")
+    suspend fun getDefaultCountSnapshot(): Int
+
     @Query("DELETE FROM blocked_domains WHERE domain = :domain")
     suspend fun deleteByDomain(domain: String)
 

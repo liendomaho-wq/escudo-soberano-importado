@@ -14,10 +14,14 @@ import kotlinx.coroutines.launch
 import ve.soberania.escudo.domain.model.DecryptedVaultItem
 import ve.soberania.escudo.domain.model.VaultCategory
 import ve.soberania.escudo.domain.repository.VaultRepository
+import ve.soberania.escudo.domain.vault.PasswordGenerator
 import ve.soberania.escudo.security.vault.SecureClipboardHelper
+import java.io.File
 import ve.soberania.escudo.security.vault.VaultAuthenticationRequiredException
 import ve.soberania.escudo.security.vault.VaultCryptoException
 import ve.soberania.escudo.security.vault.VaultKeyInvalidatedException
+
+enum class BackupDialogMode { EXPORT, IMPORT }
 
 data class VaultEditorDraft(
     val existingId: Long = 0L,
@@ -30,7 +34,16 @@ data class VaultEditorDraft(
 sealed interface PendingVaultAction {
     data class SaveSecret(val draft: VaultEditorDraft) : PendingVaultAction
     data class ImportDocument(val uri: Uri) : PendingVaultAction
+    data class OpenDocument(val itemId: Long) : PendingVaultAction
+    data class ExportDocument(val itemId: Long, val uri: Uri) : PendingVaultAction
+    data class ExportBackup(val uri: Uri, val password: CharArray) : PendingVaultAction
+    data class ImportBackup(val uri: Uri, val password: CharArray) : PendingVaultAction
 }
+
+data class OpenedVaultDocument(
+    val file: File,
+    val mimeType: String
+)
 
 data class BovedaUiState(
     val isUnlocked: Boolean = false,
@@ -38,6 +51,7 @@ data class BovedaUiState(
     val clipboardCopiedAtEpochMs: Long? = null,
     val encryptedItemCount: Int = 0,
     val items: List<DecryptedVaultItem> = emptyList(),
+    val searchQuery: String = "",
     val selectedFilter: VaultCategory? = null,
     val revealedItemIds: Set<Long> = emptySet(),
     val isEditorOpen: Boolean = false,
@@ -45,6 +59,10 @@ data class BovedaUiState(
     val hasSuspendedDraft: Boolean = false,
     val itemPendingDeletion: DecryptedVaultItem? = null,
     val hasPendingDocumentImport: Boolean = false,
+    val pendingExportDocumentId: Long? = null,
+    val backupDialogMode: BackupDialogMode? = null,
+    val pendingBackupUri: Uri? = null,
+    val openedDocument: OpenedVaultDocument? = null,
     val isKeyInvalidated: Boolean = false,
     val isResetVaultConfirmationOpen: Boolean = false,
     val reauthTriggerId: Long = 0L,
@@ -58,6 +76,7 @@ private data class BovedaSessionState(
     val unlockedAtEpochMs: Long? = null,
     val clipboardCopiedAtEpochMs: Long? = null,
     val items: List<DecryptedVaultItem> = emptyList(),
+    val searchQuery: String = "",
     val selectedFilter: VaultCategory? = null,
     val revealedItemIds: Set<Long> = emptySet(),
     val isEditorOpen: Boolean = false,
@@ -65,6 +84,10 @@ private data class BovedaSessionState(
     val editorDraft: VaultEditorDraft? = null,
     val itemPendingDeletion: DecryptedVaultItem? = null,
     val pendingAction: PendingVaultAction? = null,
+    val pendingExportDocumentId: Long? = null,
+    val backupDialogMode: BackupDialogMode? = null,
+    val pendingBackupUri: Uri? = null,
+    val openedDocument: OpenedVaultDocument? = null,
     val isKeyInvalidated: Boolean = false,
     val isResetVaultConfirmationOpen: Boolean = false,
     val reauthTriggerId: Long = 0L,
@@ -86,7 +109,16 @@ class BovedaViewModel(
     ) { session, count ->
         val visibleItems = if (session.isUnlocked) {
             val filter = session.selectedFilter
-            if (filter == null) session.items else session.items.filter { it.category == filter }
+            val query = session.searchQuery.trim()
+            session.items.filter { item ->
+                val matchesFilter = filter == null || item.category == filter
+                val matchesQuery = query.isEmpty() ||
+                    item.title.contains(query, ignoreCase = true) ||
+                    item.secondaryLabel.contains(query, ignoreCase = true) ||
+                    item.category.displayName.contains(query, ignoreCase = true) ||
+                    (item.fileName?.contains(query, ignoreCase = true) == true)
+                matchesFilter && matchesQuery
+            }
         } else {
             emptyList()
         }
@@ -98,6 +130,7 @@ class BovedaViewModel(
             clipboardCopiedAtEpochMs = session.clipboardCopiedAtEpochMs,
             encryptedItemCount = count,
             items = visibleItems,
+            searchQuery = if (session.isUnlocked) session.searchQuery else "",
             selectedFilter = session.selectedFilter,
             revealedItemIds = if (session.isUnlocked) session.revealedItemIds else emptySet(),
             isEditorOpen = showEditor,
@@ -107,6 +140,10 @@ class BovedaViewModel(
                 session.editorDraft != null,
             itemPendingDeletion = if (session.isUnlocked) session.itemPendingDeletion else null,
             hasPendingDocumentImport = session.pendingAction is PendingVaultAction.ImportDocument,
+            pendingExportDocumentId = if (session.isUnlocked) session.pendingExportDocumentId else null,
+            backupDialogMode = if (session.isUnlocked) session.backupDialogMode else null,
+            pendingBackupUri = session.pendingBackupUri,
+            openedDocument = session.openedDocument,
             isKeyInvalidated = session.isKeyInvalidated,
             isResetVaultConfirmationOpen = session.isResetVaultConfirmationOpen,
             reauthTriggerId = session.reauthTriggerId,
@@ -121,6 +158,7 @@ class BovedaViewModel(
     )
 
     fun lockVault() {
+        vaultRepository.cleanupTemporaryDocuments()
         sessionState.update { current ->
             val shouldSuspendDraft = (current.isEditorOpen || current.isDraftEditorSuspended) &&
                 current.editorDraft != null
@@ -128,11 +166,15 @@ class BovedaViewModel(
                 isUnlocked = false,
                 unlockedAtEpochMs = null,
                 items = emptyList(),
+                searchQuery = "",
                 revealedItemIds = emptySet(),
                 isEditorOpen = false,
                 isDraftEditorSuspended = shouldSuspendDraft,
                 editorDraft = if (shouldSuspendDraft) current.editorDraft else null,
                 itemPendingDeletion = null,
+                pendingExportDocumentId = null,
+                backupDialogMode = null,
+                openedDocument = null,
                 isBusy = false
             )
         }
@@ -227,6 +269,63 @@ class BovedaViewModel(
                     )
                 }
 
+                is PendingVaultAction.OpenDocument -> {
+                    vaultRepository.prepareDocumentForOpen(pending.itemId).fold(
+                        onSuccess = { (file, mime) ->
+                            sessionState.update {
+                                it.copy(
+                                    pendingAction = null,
+                                    openedDocument = OpenedVaultDocument(file, mime)
+                                )
+                            }
+                            actionBanner = "Documento descifrado temporalmente para abrirlo."
+                        },
+                        onFailure = { err ->
+                            sessionState.update { it.copy(pendingAction = null) }
+                            actionError = err.message ?: "No se pudo abrir el documento."
+                        }
+                    )
+                }
+
+                is PendingVaultAction.ExportDocument -> {
+                    vaultRepository.exportDocumentToUri(pending.itemId, pending.uri).fold(
+                        onSuccess = { name ->
+                            sessionState.update { it.copy(pendingAction = null) }
+                            actionBanner = "Documento exportado: $name"
+                        },
+                        onFailure = { err ->
+                            sessionState.update { it.copy(pendingAction = null) }
+                            actionError = err.message ?: "No se pudo exportar el documento."
+                        }
+                    )
+                }
+
+                is PendingVaultAction.ExportBackup -> {
+                    vaultRepository.exportEncryptedBackup(pending.uri, pending.password).fold(
+                        onSuccess = { count ->
+                            sessionState.update { it.copy(pendingAction = null, pendingBackupUri = null) }
+                            actionBanner = "Respaldo cifrado exportado ($count registros)."
+                        },
+                        onFailure = { err ->
+                            sessionState.update { it.copy(pendingAction = null) }
+                            actionError = err.message ?: "No se pudo exportar el respaldo."
+                        }
+                    )
+                }
+
+                is PendingVaultAction.ImportBackup -> {
+                    vaultRepository.importEncryptedBackup(pending.uri, pending.password).fold(
+                        onSuccess = { count ->
+                            sessionState.update { it.copy(pendingAction = null, pendingBackupUri = null) }
+                            actionBanner = "Respaldo restaurado: $count registros importados."
+                        },
+                        onFailure = { err ->
+                            sessionState.update { it.copy(pendingAction = null) }
+                            actionError = err.message ?: "No se pudo restaurar el respaldo."
+                        }
+                    )
+                }
+
                 null -> Unit
             }
 
@@ -258,6 +357,126 @@ class BovedaViewModel(
 
     fun selectCategoryFilter(category: VaultCategory?) {
         sessionState.update { it.copy(selectedFilter = category) }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        sessionState.update { it.copy(searchQuery = query) }
+    }
+
+    fun generatePasswordForDraft() {
+        val draft = sessionState.value.editorDraft ?: return
+        if (!sessionState.value.isUnlocked) return
+        sessionState.update {
+            it.copy(editorDraft = draft.copy(secretContent = PasswordGenerator.generate()))
+        }
+    }
+
+    fun consumeOpenedDocument() {
+        sessionState.update { it.copy(openedDocument = null) }
+    }
+
+    fun requestOpenDocument(item: DecryptedVaultItem) {
+        if (item.category != VaultCategory.DOCUMENTO) return
+        if (!sessionState.value.isUnlocked) {
+            sessionState.update {
+                it.copy(
+                    pendingAction = PendingVaultAction.OpenDocument(item.id),
+                    reauthTriggerId = it.reauthTriggerId + 1
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            sessionState.update { it.copy(isBusy = true, errorMessage = null) }
+            vaultRepository.prepareDocumentForOpen(item.id).fold(
+                onSuccess = { (file, mime) ->
+                    sessionState.update {
+                        it.copy(
+                            isBusy = false,
+                            openedDocument = OpenedVaultDocument(file, mime),
+                            statusMessage = "Documento listo para abrir. Se borrará al bloquear la bóveda."
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    sessionState.update {
+                        it.copy(isBusy = false, errorMessage = err.message ?: "No se pudo abrir el documento.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun requestExportDocument(item: DecryptedVaultItem) {
+        if (!sessionState.value.isUnlocked || item.category != VaultCategory.DOCUMENTO) return
+        sessionState.update { it.copy(pendingExportDocumentId = item.id) }
+    }
+
+    fun onExportDocumentUriPicked(uri: Uri) {
+        val itemId = sessionState.value.pendingExportDocumentId ?: return
+        sessionState.update { it.copy(pendingExportDocumentId = null) }
+        viewModelScope.launch {
+            sessionState.update { it.copy(isBusy = true, errorMessage = null) }
+            vaultRepository.exportDocumentToUri(itemId, uri).fold(
+                onSuccess = { name ->
+                    sessionState.update {
+                        it.copy(isBusy = false, statusMessage = "Documento exportado: $name")
+                    }
+                },
+                onFailure = { err ->
+                    sessionState.update {
+                        it.copy(isBusy = false, errorMessage = err.message ?: "No se pudo exportar el documento.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun openBackupExportDialog() {
+        if (!sessionState.value.isUnlocked) return
+        sessionState.update { it.copy(backupDialogMode = BackupDialogMode.EXPORT) }
+    }
+
+    fun openBackupImportDialog() {
+        if (!sessionState.value.isUnlocked) return
+        sessionState.update { it.copy(backupDialogMode = BackupDialogMode.IMPORT) }
+    }
+
+    fun dismissBackupDialog() {
+        sessionState.update { it.copy(backupDialogMode = null) }
+    }
+
+    fun onBackupUriPicked(uri: Uri, password: String, exporting: Boolean) {
+        val chars = password.toCharArray()
+        sessionState.update { it.copy(backupDialogMode = null, pendingBackupUri = uri, isBusy = true) }
+        viewModelScope.launch {
+            val result = if (exporting) {
+                vaultRepository.exportEncryptedBackup(uri, chars)
+            } else {
+                vaultRepository.importEncryptedBackup(uri, chars)
+            }
+            result.fold(
+                onSuccess = { count ->
+                    sessionState.update { it.copy(pendingBackupUri = null) }
+                    if (exporting) {
+                        sessionState.update {
+                            it.copy(isBusy = false, statusMessage = "Respaldo cifrado exportado ($count registros).")
+                        }
+                    } else {
+                        refreshDecryptedItems(overrideStatus = "Respaldo restaurado: $count registros importados.")
+                    }
+                },
+                onFailure = { err ->
+                    sessionState.update {
+                        it.copy(
+                            isBusy = false,
+                            pendingBackupUri = null,
+                            errorMessage = err.message ?: "No se pudo completar el respaldo."
+                        )
+                    }
+                }
+            )
+        }
     }
 
     fun toggleRevealSecret(itemId: Long) {

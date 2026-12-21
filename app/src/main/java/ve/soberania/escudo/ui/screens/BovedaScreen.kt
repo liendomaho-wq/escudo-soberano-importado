@@ -32,12 +32,16 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.PowerOff
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -62,8 +66,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,6 +87,7 @@ import ve.soberania.escudo.R
 import ve.soberania.escudo.domain.model.DecryptedVaultItem
 import ve.soberania.escudo.domain.model.SystemPosture
 import ve.soberania.escudo.domain.model.VaultCategory
+import ve.soberania.escudo.ui.BackupDialogMode
 import ve.soberania.escudo.ui.BovedaUiState
 import ve.soberania.escudo.ui.VaultEditorDraft
 import ve.soberania.escudo.ui.theme.AmberWarning
@@ -104,14 +111,25 @@ fun BovedaScreen(
     onBiometricAuthError: (String) -> Unit,
     onLockNow: () -> Unit,
     onSelectCategoryFilter: (VaultCategory?) -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
     onToggleRevealSecret: (Long) -> Unit,
     onCopySecret: (String) -> Unit,
     onOpenNewEditor: () -> Unit,
     onOpenEditEditor: (DecryptedVaultItem) -> Unit,
     onEditorDraftChanged: (VaultEditorDraft) -> Unit,
+    onGeneratePassword: () -> Unit,
     onDismissEditor: () -> Unit,
     onSaveSecretItem: (VaultEditorDraft) -> Unit,
     onDocumentUriPicked: (Uri) -> Unit,
+    onOpenDocument: (DecryptedVaultItem) -> Unit,
+    onRequestExportDocument: (DecryptedVaultItem) -> Unit,
+    onExportDocumentUriPicked: (Uri) -> Unit,
+    onOpenBackupExport: () -> Unit,
+    onOpenBackupImport: () -> Unit,
+    onDismissBackupDialog: () -> Unit,
+    onBackupExportUriPicked: (Uri, String) -> Unit,
+    onBackupImportUriPicked: (Uri, String) -> Unit,
+    onConsumeOpenedDocument: () -> Unit,
     onRequestDeleteItem: (DecryptedVaultItem) -> Unit,
     onConfirmDeleteItem: () -> Unit,
     onDismissDeleteConfirmation: () -> Unit,
@@ -141,6 +159,59 @@ fun BovedaScreen(
         if (uri != null) {
             onDocumentUriPicked(uri)
         }
+    }
+
+    val exportDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        if (uri != null) {
+            onExportDocumentUriPicked(uri)
+        }
+    }
+
+    var pendingBackupPassword by remember { mutableStateOf("") }
+    var pendingBackupExport by remember { mutableStateOf(true) }
+
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            onBackupExportUriPicked(uri, pendingBackupPassword)
+        }
+        pendingBackupPassword = ""
+    }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onBackupImportUriPicked(uri, pendingBackupPassword)
+        }
+        pendingBackupPassword = ""
+    }
+
+    LaunchedEffect(uiState.pendingExportDocumentId) {
+        if (uiState.pendingExportDocumentId != null) {
+            exportDocumentLauncher.launch("documento_boveda")
+        }
+    }
+
+    LaunchedEffect(uiState.openedDocument) {
+        val opened = uiState.openedDocument ?: return@LaunchedEffect
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                opened.file
+            )
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, opened.mimeType.ifBlank { "*/*" })
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+        onConsumeOpenedDocument()
     }
 
     val headerColor = when {
@@ -240,6 +311,7 @@ fun BovedaScreen(
                     uiState = uiState,
                     onLockNow = onLockNow,
                     onSelectCategoryFilter = onSelectCategoryFilter,
+                    onSearchQueryChanged = onSearchQueryChanged,
                     onToggleRevealSecret = onToggleRevealSecret,
                     onOpenNewEditor = onOpenNewEditor,
                     onOpenEditEditor = onOpenEditEditor,
@@ -247,6 +319,10 @@ fun BovedaScreen(
                     onImportDocumentClick = {
                         documentPickerLauncher.launch(arrayOf("*/*"))
                     },
+                    onOpenDocument = onOpenDocument,
+                    onRequestExportDocument = onRequestExportDocument,
+                    onOpenBackupExport = onOpenBackupExport,
+                    onOpenBackupImport = onOpenBackupImport,
                     onRequestDeleteItem = onRequestDeleteItem
                 )
             }
@@ -258,6 +334,7 @@ fun BovedaScreen(
         VaultSecretEditorDialog(
             draft = currentDraft,
             onDraftChanged = onEditorDraftChanged,
+            onGeneratePassword = onGeneratePassword,
             onDismiss = onDismissEditor,
             onSave = { onSaveSecretItem(currentDraft) }
         )
@@ -276,6 +353,23 @@ fun BovedaScreen(
             encryptedItemCount = uiState.encryptedItemCount,
             onConfirm = onConfirmResetInvalidatedVault,
             onDismiss = onDismissResetVaultConfirmation
+        )
+    }
+
+    uiState.backupDialogMode?.let { mode ->
+        VaultBackupPasswordDialog(
+            exporting = mode == BackupDialogMode.EXPORT,
+            onDismiss = onDismissBackupDialog,
+            onConfirm = { password ->
+                pendingBackupPassword = password
+                pendingBackupExport = mode == BackupDialogMode.EXPORT
+                onDismissBackupDialog()
+                if (pendingBackupExport) {
+                    backupExportLauncher.launch("escudo_boveda_respaldo.esbk")
+                } else {
+                    backupImportLauncher.launch(arrayOf("*/*"))
+                }
+            }
         )
     }
 }
@@ -468,11 +562,16 @@ private fun UnlockedVaultView(
     uiState: BovedaUiState,
     onLockNow: () -> Unit,
     onSelectCategoryFilter: (VaultCategory?) -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
     onToggleRevealSecret: (Long) -> Unit,
     onOpenNewEditor: () -> Unit,
     onOpenEditEditor: (DecryptedVaultItem) -> Unit,
     onCopySecret: (String) -> Unit,
     onImportDocumentClick: () -> Unit,
+    onOpenDocument: (DecryptedVaultItem) -> Unit,
+    onRequestExportDocument: (DecryptedVaultItem) -> Unit,
+    onOpenBackupExport: () -> Unit,
+    onOpenBackupImport: () -> Unit,
     onRequestDeleteItem: (DecryptedVaultItem) -> Unit
 ) {
     var nowEpochMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -620,6 +719,33 @@ private fun UnlockedVaultView(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onOpenBackupExport,
+                enabled = !uiState.isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("boveda_export_backup_button")
+            ) {
+                Text("Exportar respaldo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(
+                onClick = onOpenBackupImport,
+                enabled = !uiState.isBusy,
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("boveda_import_backup_button")
+            ) {
+                Text("Restaurar respaldo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 
     TacticalSectionCard(title = "CELDAS DE DATOS DESCIFRADAS (${uiState.items.size})") {
@@ -653,6 +779,21 @@ private fun UnlockedVaultView(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        OutlinedTextField(
+            value = uiState.searchQuery,
+            onValueChange = onSearchQueryChanged,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("boveda_search_input"),
+            label = { Text("Buscar en la bóveda") },
+            leadingIcon = {
+                Icon(imageVector = Icons.Filled.Search, contentDescription = null)
+            },
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         if (uiState.items.isEmpty()) {
             Text(
                 text = stringResource(R.string.boveda_empty_unlocked),
@@ -668,6 +809,8 @@ private fun UnlockedVaultView(
                         onToggleReveal = { onToggleRevealSecret(item.id) },
                         onCopySecret = { onCopySecret(item.secretContent) },
                         onEdit = { onOpenEditEditor(item) },
+                        onOpenDocument = { onOpenDocument(item) },
+                        onExportDocument = { onRequestExportDocument(item) },
                         onRequestDelete = { onRequestDeleteItem(item) }
                     )
                 }
@@ -720,6 +863,8 @@ private fun VaultItemCard(
     onToggleReveal: () -> Unit,
     onCopySecret: () -> Unit,
     onEdit: () -> Unit,
+    onOpenDocument: () -> Unit,
+    onExportDocument: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
     val dateFormatter = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US) }
@@ -857,6 +1002,27 @@ private fun VaultItemCard(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    } else {
+                        IconButton(
+                            onClick = onOpenDocument,
+                            modifier = Modifier.testTag("boveda_open_doc_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Abrir documento",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(
+                            onClick = onExportDocument,
+                            modifier = Modifier.testTag("boveda_export_doc_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = "Exportar documento",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onRequestDelete,
@@ -878,6 +1044,7 @@ private fun VaultItemCard(
 private fun VaultSecretEditorDialog(
     draft: VaultEditorDraft,
     onDraftChanged: (VaultEditorDraft) -> Unit,
+    onGeneratePassword: () -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit
 ) {
@@ -951,6 +1118,23 @@ private fun VaultSecretEditorDialog(
                     minLines = 3,
                     maxLines = 6
                 )
+
+                if (draft.category == VaultCategory.CREDENCIAL) {
+                    OutlinedButton(
+                        onClick = onGeneratePassword,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("boveda_generate_password_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Password,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Generar contraseña fuerte")
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1063,6 +1247,75 @@ private fun VaultResetConfirmationDialog(
             ) {
                 Text("Cancelar")
             }
+        }
+    )
+}
+
+@Composable
+private fun VaultBackupPasswordDialog(
+    exporting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val canConfirm = password.length >= 8 && (!exporting || password == confirm)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = if (exporting) "Exportar respaldo cifrado" else "Restaurar respaldo cifrado",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (exporting) {
+                        "Elige una contraseña de al menos 8 caracteres. Sin ella no podrás recuperar la bóveda en otro teléfono."
+                    } else {
+                        "Introduce la contraseña del respaldo. Los registros se volverán a cifrar con la clave de este teléfono."
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("boveda_backup_password_input"),
+                    label = { Text("Contraseña del respaldo") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true
+                )
+                if (exporting) {
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("boveda_backup_password_confirm_input"),
+                        label = { Text("Confirmar contraseña") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(password) },
+                enabled = canConfirm,
+                modifier = Modifier.testTag("boveda_backup_confirm_button")
+            ) {
+                Text(if (exporting) "Elegir archivo" else "Elegir respaldo")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
         }
     )
 }

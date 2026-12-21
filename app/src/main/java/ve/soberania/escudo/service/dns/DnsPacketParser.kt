@@ -56,6 +56,7 @@ object DnsPacketParser {
     private const val DNS_HEADER_BYTES = 12
     private const val PROTOCOL_UDP = 17
     private const val DNS_PORT = 53
+    private const val RCODE_SERVFAIL = 2
     private const val RCODE_NXDOMAIN = 3
     private const val DEFAULT_TTL = 64
 
@@ -127,6 +128,14 @@ object DnsPacketParser {
     }
 
     fun buildNxDomainResponse(query: ParsedDnsQuery): ByteArray {
+        return buildErrorResponse(query, RCODE_NXDOMAIN)
+    }
+
+    fun buildServFailResponse(query: ParsedDnsQuery): ByteArray {
+        return buildErrorResponse(query, RCODE_SERVFAIL)
+    }
+
+    private fun buildErrorResponse(query: ParsedDnsQuery, rcode: Int): ByteArray {
         val responseLength = query.questionEndRelativeOffset.coerceAtLeast(DNS_HEADER_BYTES)
         val dnsResponse = ByteArray(responseLength)
         query.dnsPayload.copyInto(
@@ -136,8 +145,8 @@ object DnsPacketParser {
             endIndex = responseLength
         )
 
-        // Preserve Opcode and RD; set QR=1, RA=1, RCODE=3 (NXDOMAIN)
-        val responseFlags = (query.queryFlags and 0x7900) or 0x8080 or RCODE_NXDOMAIN
+        // Preserve Opcode and RD; set QR=1, RA=1, RCODE as requested
+        val responseFlags = (query.queryFlags and 0x7900) or 0x8080 or rcode
         writeUInt16(dnsResponse, 2, responseFlags)
         // QDCOUNT = 1, ANCOUNT = 0, NSCOUNT = 0, ARCOUNT = 0
         writeUInt16(dnsResponse, 4, 1)

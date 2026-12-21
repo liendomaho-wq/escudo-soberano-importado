@@ -90,6 +90,9 @@ class HeuristicEngineTest {
         val spanishDiacriticsUrl = engine.analyze("https://información.gob.ve/españa")
         assertEquals(RiskLevel.BAJO, spanishDiacriticsUrl.riskLevel)
         assertEquals(0, spanishDiacriticsUrl.score)
+
+        val spanishPunycode = engine.analyze("https://xn--espaa-rta.gob.ve/")
+        assertEquals(RiskLevel.BAJO, spanishPunycode.riskLevel)
     }
 
     @Test

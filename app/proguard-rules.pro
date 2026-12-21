@@ -49,8 +49,12 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
-# Servicio VPN y Application
+# Servicio VPN, arranque y Application
 -keep class ve.soberania.escudo.service.VpnFirewallService { *; }
+-keep class ve.soberania.escudo.service.BootCompletedReceiver { *; }
+-keep class ve.soberania.escudo.service.EscudoTileService { *; }
+-keep class ve.soberania.escudo.service.PackageAddedReceiver { *; }
+-keep class ve.soberania.escudo.service.ScamNotificationListenerService { *; }
 -keep class ve.soberania.escudo.EscudoSoberanoApp { *; }
 
 # Jetpack Compose & ViewModels

@@ -1,22 +1,40 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Escudo Soberano v1.3.0 — Edición Definitiva 24/7
 
-# Run and deploy your AI Studio app
+Aplicación Android de ciberdefensa **100 % offline** en español. Combina filtro DNS, revisión de estafas, vigilancia de APKs, escáner antimalware, escudo de notificaciones, QR seguro, cortafuegos por app, bóveda cifrada y modo pánico, sin cuentas, nube ni rastreo.
 
-This contains everything you need to run your app locally.
+## Qué incluye
 
-View your app in AI Studio: https://ai.studio/apps/88f62acc-32e4-4b78-8f0f-377ba417c3d2
+- Guía de inicio animada en el primer arranque, repetible desde Perfil con **Ver guía de inicio**.
+- Cortafuegos DNS local con **4.501 dominios** en 4 categorías conmutables: publicidad, rastreadores, malware y phishing.
+- Revisor de SMS/WhatsApp y enlaces, con marcas y frases de Venezuela/LatAm.
+- Escáner antimalware: apps fantasma, firmas SHA-256 locales e importables, Desinstalar y Ver permisos.
+- Vigilancia 24/7 de APKs nuevos con `PACKAGE_ADDED`, sin sondeo en segundo plano.
+- Escudo antiestafas opt-in en notificaciones de WhatsApp, Telegram y SMS.
+- Escáner QR 100 % offline con CameraX + ZXing, sin abrir la URL sola.
+- Cortafuegos por app: un toque corta Internet a una app sospechosa.
+- Auditor offline de apps: troyanos bancarios, robo de OTP, persistencia y stalkerware.
+- Índice de seguridad 0–100, bóveda AES-256-GCM, modo pánico y verificador SHA-256.
 
-## Run Locally
+## Compilar
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+```bash
+./gradlew test
+./gradlew assembleRelease
+```
 
+## Firma
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+Configura en GitHub Actions:
+
+- `KEYSTORE_BASE64`
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+
+Si faltan, el workflow publica el APK sin firmar.
+
+## Documentación
+
+- [Guía rápida](GUIA_RAPIDA.md)
+- [Política de privacidad](PRIVACY_POLICY.md)
+- [Informe de ciberdefensa](CYBERDEFENSE_REPORT.md)

@@ -1,6 +1,7 @@
 package ve.soberania.escudo.domain.context
 
 import ve.soberania.escudo.data.local.DnsLogEntity
+import ve.soberania.escudo.domain.idn.IdnSafety
 import ve.soberania.escudo.domain.model.SecurityProfile
 import java.util.Locale
 import kotlin.math.log2
@@ -23,6 +24,35 @@ object DnsPolicyEvaluator {
     private val PHISHING_KEYWORDS = listOf(
         "xn--", "login", "verify", "secure", "auth", "signin", "banco", "mercantil",
         "banesco", "bdv", "patria", "wallet", "account", "update-", "soporte-", "clave"
+    )
+
+    private val KNOWN_CDN_SUFFIXES = setOf(
+        "cloudfront.net",
+        "akamai.net",
+        "akamaized.net",
+        "akamaihd.net",
+        "edgekey.net",
+        "edgesuite.net",
+        "fastly.net",
+        "fastlylb.net",
+        "cloudflare.com",
+        "cloudflare.net",
+        "cdn.cloudflare.net",
+        "jsdelivr.net",
+        "googleapis.com",
+        "gstatic.com",
+        "googleusercontent.com",
+        "ggpht.com",
+        "ytimg.com",
+        "azureedge.net",
+        "azurefd.net",
+        "msecnd.net",
+        "trafficmanager.net",
+        "fbcdn.net",
+        "cdninstagram.com",
+        "twimg.com",
+        "whatsapp.net",
+        "cdninstagram.com"
     )
 
     private val TRACKER_KEYWORDS = listOf(
@@ -88,7 +118,7 @@ object DnsPolicyEvaluator {
                         profile = profile,
                         threatCategory = DnsLogEntity.CATEGORY_PHISHING_MALWARE,
                         severity = DnsLogEntity.SEVERITY_ELEVATED,
-                        reason = "Ataque homográfico Punycode (xn--) bloqueado en Red Pública."
+                        reason = "Dominio IDN sospechoso o Punycode no latino bloqueado en Red Pública."
                     )
                     isHighRiskTld(normalized) -> DnsPolicyDecision(
                         allowed = false,
@@ -159,7 +189,7 @@ object DnsPolicyEvaluator {
     }
 
     fun isPunycodeHomograph(normalizedDomain: String): Boolean {
-        return normalizedDomain.startsWith("xn--") || normalizedDomain.contains(".xn--")
+        return IdnSafety.isSuspiciousIdnOrHomograph(normalizedDomain)
     }
 
     fun isHighRiskTld(normalizedDomain: String): Boolean {
@@ -183,6 +213,9 @@ object DnsPolicyEvaluator {
     }
 
     fun isHighEntropyDgaDomain(normalizedDomain: String): Boolean {
+        if (isKnownCdnHostname(normalizedDomain)) {
+            return false
+        }
         val labels = normalizedDomain.split('.').filter { it.isNotEmpty() }
         if (labels.size < 2) return false
         val inspectableLabels = labels.dropLast(1)
@@ -192,6 +225,12 @@ object DnsPolicyEvaluator {
             val entropy = computeShannonEntropy(clean)
             val hasDigits = clean.any { it.isDigit() }
             (hasDigits && entropy >= 3.6) || (clean.length >= 18 && entropy >= 3.85)
+        }
+    }
+
+    fun isKnownCdnHostname(normalizedDomain: String): Boolean {
+        return KNOWN_CDN_SUFFIXES.any { suffix ->
+            normalizedDomain == suffix || normalizedDomain.endsWith(".$suffix")
         }
     }
 

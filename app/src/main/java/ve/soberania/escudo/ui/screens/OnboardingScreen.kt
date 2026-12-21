@@ -1,12 +1,22 @@
 package ve.soberania.escudo.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,6 +37,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -47,82 +58,91 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ve.soberania.escudo.ui.theme.AmberWarning
 import ve.soberania.escudo.ui.theme.CriticalRed
 import ve.soberania.escudo.ui.theme.CyberCyan
-import ve.soberania.escudo.ui.theme.EscudoMonoTypography
 import ve.soberania.escudo.ui.theme.TacticalBorder
-import ve.soberania.escudo.ui.theme.TacticalBorderSubtle
 import ve.soberania.escudo.ui.theme.TacticalSurface
 import ve.soberania.escudo.ui.theme.TacticalVoid
 import kotlin.math.PI
-import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 private data class OnboardingPageSpec(
-    val code: String,
+    val eyebrow: String,
     val title: String,
-    val subtitle: String,
-    val detailLines: List<String>,
+    val body: String,
+    val bullets: List<String>,
     val accent: Color
 )
 
 private val ONBOARDING_PAGES = listOf(
     OnboardingPageSpec(
-        code = "MÓDULO 01 // TUN 10.0.0.2/32",
-        title = "Soberanía de Red Local",
-        subtitle = "Cortafuegos DNS por interfaz virtual dentro de tu propio dispositivo. Las consultas permitidas se resuelven mediante el servidor DNS que tú configuras, sin intermediarios comerciales ni telemetría.",
-        detailLines = listOf(
-            "Inspección determinista IPv4 / UDP:53 en tiempo real",
-            "Respuesta NXDOMAIN instantánea contra rastreadores",
-            "Listas negras y blancas editables 100 % offline"
+        eyebrow = "Bienvenida",
+        title = "Qué descargaste",
+        body = "Escudo Soberano es tu centro de ciberdefensa 100 % offline. No pide cuenta, no usa la nube y no te rastrea.",
+        bullets = listOf(
+            "Todo el análisis ocurre en tu teléfono",
+            "Sin anuncios, sin perfiles y sin servidores propios",
+            "Pensado para el día a día en Venezuela y LatAm"
         ),
         accent = CyberCyan
     ),
     OnboardingPageSpec(
-        code = "MÓDULO 02 // MOTOR DETERMINISTA",
-        title = "Detección Heurística Offline",
-        subtitle = "Radiografía estructural instantánea de enlaces y mensajes sospechosos sin realizar ni una sola conexión.",
-        detailLines = listOf(
-            "Detección de ataques homográficos Unicode y Punycode (xn--)",
-            "Entropía de Shannon para dominios generados por algoritmos",
-            "Análisis léxico de ingeniería social y smishing en español"
+        eyebrow = "Estafas y phishing",
+        title = "Revisa mensajes sospechosos",
+        body = "Pega un SMS o WhatsApp, o deja que el escudo 24/7 lea las notificaciones en el teléfono. Detecta CICPC falso, bancos, Farmatodo, Cashea, Patria y enlaces peligrosos.",
+        bullets = listOf(
+            "Copia y pega, o usa el menú Compartir de Android",
+            "El escudo de notificaciones avisa sin guardar el texto",
+            "El escáner QR muestra la URL real y nunca la abre sola"
         ),
         accent = AmberWarning
     ),
     OnboardingPageSpec(
-        code = "MÓDULO 03 // ANDROID KEYSTORE",
-        title = "Bóveda Hardware-Backed",
-        subtitle = "Celdas de memoria cifradas con AES-256-GCM en hardware seguro, protegidas por biometría y ventana efímera.",
-        detailLines = listOf(
-            "Claves no exportables ligadas a biometría / PIN del equipo",
-            "FLAG_SECURE permanente contra capturas y vista previa",
-            "Autobloqueo inmediato y borrado de portapapeles en 30 s"
+        eyebrow = "Protección del teléfono",
+        title = "Cortafuegos, Wi-Fi y spyware",
+        body = "Bloquea 4.501 dominios de anuncios, rastreadores, malware y estafas. Vigila APKs nuevos, apps fantasma y puede cortar Internet a una app sospechosa.",
+        bullets = listOf(
+            "Lista profesional de 4.501 dominios por categorías",
+            "Escáner antimalware y aviso al instalar un APK de riesgo",
+            "Cortafuegos por app e índice de seguridad de 0 a 100"
         ),
         accent = CyberCyan
     ),
     OnboardingPageSpec(
-        code = "MÓDULO 04 // CONTEXTO & SHA-256",
-        title = "Perfiles de Contexto y Auditoría",
-        subtitle = "Conmutación operativa en vivo y reporte técnico PDF nativo con huella criptográfica verificable.",
-        detailLines = listOf(
-            "Estándar, Tránsito Público y Aislamiento Total (solo whitelist)",
-            "Cierre preventivo (fail-closed) durante arranque en frío",
-            "Exportación A4 sin conexión con huella SHA-256 real"
+        eyebrow = "Tus secretos",
+        title = "Bóveda cifrada y modo pánico",
+        body = "Guarda claves y documentos con cifrado del teléfono, huella o PIN. Si algo se pone feo, el modo pánico cierra todo en un toque.",
+        bullets = listOf(
+            "Cifrado en hardware y bloqueo al salir de la app",
+            "Respaldo con contraseña por si cambias de equipo",
+            "Modo pánico: Aislamiento Total y bóveda cerrada"
         ),
         accent = CriticalRed
+    ),
+    OnboardingPageSpec(
+        eyebrow = "Listo",
+        title = "Ya puedes empezar",
+        body = "Activa la protección, revisa un mensaje sospechoso y guarda lo importante en la bóveda. Puedes volver a ver esta guía cuando quieras desde Perfil.",
+        bullets = listOf(
+            "Toca Activar protección y acepta el aviso de Android",
+            "Si Android apaga la app, revisa el ahorro de batería",
+            "La guía se puede repetir con Ver guía de inicio"
+        ),
+        accent = CyberCyan
     )
 )
 
@@ -139,19 +159,29 @@ fun OnboardingScreen(
 
     val pagerState = rememberPagerState(pageCount = { ONBOARDING_PAGES.size })
     val coroutineScope = rememberCoroutineScope()
-    val infiniteTransition = rememberInfiniteTransition(label = "onboarding_telemetry_pulse")
-    val pulsePhase by infiniteTransition.animateFloat(
+    val infinite = rememberInfiniteTransition(label = "onboarding_live")
+    val pulse by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            animation = tween(2400, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "pulse_phase"
+        label = "pulse"
+    )
+    val radar by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radar"
     )
 
     val currentPage = pagerState.currentPage
     val isLastPage = currentPage == ONBOARDING_PAGES.lastIndex
+    val spec = ONBOARDING_PAGES[currentPage]
 
     Box(
         modifier = modifier
@@ -166,72 +196,44 @@ fun OnboardingScreen(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top bar with telemetry label + segmented geometric progress + skip/close
-            Column(
-                modifier = Modifier.widthIn(max = 600.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "GUÍA OPERATIVA // 0${currentPage + 1} DE 0${ONBOARDING_PAGES.size}",
-                        style = EscudoMonoTypography.badgeTiny,
-                        color = CyberCyan
-                    )
-
-                    if (isReopenedFromHelp) {
+                Text(
+                    text = "Guía de inicio · ${currentPage + 1} de ${ONBOARDING_PAGES.size}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = spec.accent
+                )
+                when {
+                    isReopenedFromHelp -> {
                         IconButton(
                             onClick = onDismissHelp,
                             modifier = Modifier.testTag("onboarding_close_help_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Cerrar guía operativa",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Icon(Icons.Filled.Close, contentDescription = "Cerrar guía")
                         }
-                    } else if (!isLastPage) {
+                    }
+                    !isLastPage -> {
                         TextButton(
                             onClick = onInitializeSystem,
                             modifier = Modifier.testTag("onboarding_skip_button")
                         ) {
-                            Text(
-                                text = "Saltar",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("Saltar")
                         }
-                    } else {
-                        Spacer(modifier = Modifier.height(48.dp))
                     }
-                }
-
-                // Segmented geometric progress rail
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ONBOARDING_PAGES.forEachIndexed { idx, spec ->
-                        val active = idx == currentPage
-                        val completed = idx < currentPage
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(4.dp)
-                                .background(
-                                    when {
-                                        active -> spec.accent
-                                        completed -> CyberCyan.copy(alpha = 0.5f)
-                                        else -> TacticalBorder
-                                    }
-                                )
-                        )
-                    }
+                    else -> Spacer(modifier = Modifier.height(48.dp))
                 }
             }
+
+            AnimatedPageIndicators(
+                pageCount = ONBOARDING_PAGES.size,
+                currentPage = currentPage,
+                accent = spec.accent
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -242,18 +244,11 @@ fun OnboardingScreen(
                     .widthIn(max = 600.dp)
                     .fillMaxWidth()
             ) { pageIndex ->
-                val spec = ONBOARDING_PAGES[pageIndex]
-                val rawOffset = (pagerState.currentPage - pageIndex) +
-                    pagerState.currentPageOffsetFraction
-                val clampedOffset = rawOffset.coerceIn(-1f, 1f)
-
+                val page = ONBOARDING_PAGES[pageIndex]
                 Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Precision Instrumentation Canvas Stage
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -261,75 +256,53 @@ fun OnboardingScreen(
                             .padding(bottom = 16.dp),
                         shape = MaterialTheme.shapes.large,
                         color = TacticalSurface,
-                        border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.55f))
+                        border = BorderStroke(1.dp, page.accent.copy(alpha = 0.55f))
                     ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(14.dp)
-                            ) {
-                                drawTelemetryBackdrop()
-                                when (pageIndex) {
-                                    0 -> drawTunSpectrumCanvas(pulsePhase, spec.accent)
-                                    1 -> drawHeuristicXRayCanvas(pulsePhase, spec.accent)
-                                    2 -> drawKeystoreMemoryCellCanvas(pulsePhase, spec.accent)
-                                    else -> drawProfilesAuditCanvas(pulsePhase, spec.accent)
-                                }
-                            }
-
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(12.dp),
-                                shape = MaterialTheme.shapes.extraSmall,
-                                color = TacticalVoid.copy(alpha = 0.9f),
-                                border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.6f))
-                            ) {
-                                Text(
-                                    text = spec.code,
-                                    style = EscudoMonoTypography.badgeTiny,
-                                    color = spec.accent,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(18.dp)
+                        ) {
+                            when (pageIndex) {
+                                0 -> drawPulsingShield(pulse, page.accent)
+                                1 -> drawScanShieldCheck(pulse, page.accent)
+                                2 -> drawRadarBlock(pulse, radar, page.accent)
+                                3 -> drawVaultLock(pulse, page.accent)
+                                else -> drawReadySummary(pulse, page.accent)
                             }
                         }
                     }
 
-                    // Parallax Copy Block
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                translationX = -clampedOffset * 48f
-                                alpha = (1f - abs(clampedOffset) * 0.45f).coerceIn(0f, 1f)
-                            },
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = spec.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = spec.subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        spec.detailLines.forEach { bullet ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 10.dp, height = 3.dp)
-                                        .background(spec.accent)
-                                )
+                    AnimatedContent(
+                        targetState = pageIndex,
+                        transitionSpec = {
+                            (fadeIn(tween(280)) + slideInHorizontally(
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                            ) { it / 5 }) togetherWith (fadeOut(tween(180)) + slideOutHorizontally { -it / 6 })
+                        },
+                        label = "onboarding_copy"
+                    ) { animatedPage ->
+                        val copy = ONBOARDING_PAGES[animatedPage]
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = copy.eyebrow.uppercase(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = copy.accent
+                            )
+                            Text(
+                                text = copy.title,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = copy.body,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            copy.bullets.forEach { bullet ->
                                 Text(
-                                    text = bullet,
-                                    style = EscudoMonoTypography.logSmall,
+                                    text = "• $bullet",
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -340,7 +313,6 @@ fun OnboardingScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Bottom Action Bar
             Row(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
@@ -351,19 +323,13 @@ fun OnboardingScreen(
                 if (currentPage > 0) {
                     OutlinedButton(
                         onClick = {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(currentPage - 1)
-                            }
+                            coroutineScope.launch { pagerState.animateScrollToPage(currentPage - 1) }
                         },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("onboarding_prev_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Página anterior",
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Anterior")
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Anterior")
                     }
@@ -372,9 +338,7 @@ fun OnboardingScreen(
                 if (!isLastPage) {
                     Button(
                         onClick = {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(currentPage + 1)
-                            }
+                            coroutineScope.launch { pagerState.animateScrollToPage(currentPage + 1) }
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -383,20 +347,12 @@ fun OnboardingScreen(
                     ) {
                         Text("Siguiente")
                         Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                     }
                 } else {
                     Button(
                         onClick = {
-                            if (isReopenedFromHelp) {
-                                onDismissHelp()
-                            } else {
-                                onInitializeSystem()
-                            }
+                            if (isReopenedFromHelp) onDismissHelp() else onInitializeSystem()
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyberCyan,
@@ -407,20 +363,9 @@ fun OnboardingScreen(
                             .minimumInteractiveComponentSize()
                             .testTag("onboarding_initialize_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PowerSettingsNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Icon(Icons.Filled.PowerSettingsNew, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isReopenedFromHelp) {
-                                "Volver a Consola"
-                            } else {
-                                "Inicializar Sistema"
-                            },
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Text(if (isReopenedFromHelp) "Volver a la app" else "Activar protección")
                     }
                 }
             }
@@ -428,230 +373,151 @@ fun OnboardingScreen(
     }
 }
 
-private fun DrawScope.drawTelemetryBackdrop() {
-    val cols = 8
-    val rows = 6
-    val dx = size.width / cols
-    val dy = size.height / rows
-    for (i in 1 until cols) {
-        drawLine(
-            color = TacticalBorderSubtle,
-            start = Offset(i * dx, 0f),
-            end = Offset(i * dx, size.height),
-            strokeWidth = 1.dp.toPx()
-        )
-    }
-    for (j in 1 until rows) {
-        drawLine(
-            color = TacticalBorderSubtle,
-            start = Offset(0f, j * dy),
-            end = Offset(size.width, j * dy),
-            strokeWidth = 1.dp.toPx()
-        )
-    }
-}
-
-private fun DrawScope.drawTunSpectrumCanvas(phase: Float, accent: Color) {
-    val barCount = 18
-    val gap = 4.dp.toPx()
-    val barWidth = (size.width - gap * (barCount - 1)) / barCount
-    val baselineY = size.height * 0.78f
-
-    // Horizontal bus line representing TUN 10.0.0.2/32 inspection plane
-    drawLine(
-        color = accent.copy(alpha = 0.5f),
-        start = Offset(0f, baselineY),
-        end = Offset(size.width, baselineY),
-        strokeWidth = 1.5.dp.toPx(),
-        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
-    )
-
-    for (i in 0 until barCount) {
-        val wave = (sin((i * 0.55f + phase * 2f * PI).toFloat()) * 0.5f + 0.5f)
-        val isDroppedPacket = i % 5 == 2
-        val maxBarHeight = size.height * 0.48f
-        val barHeight = maxBarHeight * (0.25f + 0.75f * wave)
-        val x = i * (barWidth + gap)
-        val barColor = if (isDroppedPacket) CriticalRed else accent
-        drawRect(
-            color = barColor.copy(alpha = if (isDroppedPacket) 0.9f else 0.75f),
-            topLeft = Offset(x, baselineY - barHeight - 6.dp.toPx()),
-            size = Size(barWidth, barHeight)
-        )
-        // Below baseline: NXDOMAIN sinkhole pulse
-        if (isDroppedPacket) {
-            drawRect(
-                color = CriticalRed.copy(alpha = 0.45f),
-                topLeft = Offset(x, baselineY + 6.dp.toPx()),
-                size = Size(barWidth, 14.dp.toPx())
+@Composable
+private fun AnimatedPageIndicators(
+    pageCount: Int,
+    currentPage: Int,
+    accent: Color
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    ) {
+        repeat(pageCount) { index ->
+            val selected = index == currentPage
+            val width by animateFloatAsState(
+                targetValue = if (selected) 28f else 10f,
+                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                label = "indicator_$index"
+            )
+            Box(
+                modifier = Modifier
+                    .height(10.dp)
+                    .width(width.dp)
+                    .background(
+                        color = if (selected) accent else TacticalBorder,
+                        shape = CircleShape
+                    )
             )
         }
     }
-
-    // Scanning packet cursor
-    val sweepX = size.width * phase
-    drawLine(
-        color = Color.White.copy(alpha = 0.7f),
-        start = Offset(sweepX, size.height * 0.15f),
-        end = Offset(sweepX, size.height * 0.92f),
-        strokeWidth = 2.dp.toPx()
-    )
 }
 
-private fun DrawScope.drawHeuristicXRayCanvas(phase: Float, accent: Color) {
-    val blockCount = 5
-    val blockWidth = (size.width - 32.dp.toPx()) / blockCount
-    val topY = size.height * 0.34f
-    val blockHeight = 28.dp.toPx()
-    val scanIndex = ((phase * blockCount).toInt()).coerceIn(0, blockCount - 1)
+private fun DrawScope.drawPulsingShield(phase: Float, accent: Color) {
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val pulse = 0.86f + 0.14f * sin(phase * 2f * PI).toFloat()
+    val radius = size.minDimension * 0.28f * pulse
+    drawCircle(accent.copy(alpha = 0.12f), radius * 1.55f, Offset(cx, cy))
+    drawCircle(accent.copy(alpha = 0.22f), radius * 1.22f, Offset(cx, cy))
+    val shield = Path().apply {
+        moveTo(cx, cy - radius)
+        lineTo(cx + radius * 0.78f, cy - radius * 0.45f)
+        lineTo(cx + radius * 0.62f, cy + radius * 0.35f)
+        quadraticTo(cx, cy + radius * 1.05f, cx - radius * 0.62f, cy + radius * 0.35f)
+        lineTo(cx - radius * 0.78f, cy - radius * 0.45f)
+        close()
+    }
+    drawPath(shield, accent.copy(alpha = 0.18f))
+    drawPath(shield, accent, style = Stroke(width = 5.dp.toPx()))
+}
 
-    for (i in 0 until blockCount) {
-        val x = 8.dp.toPx() + i * (blockWidth + 4.dp.toPx())
-        val isAnomaly = i == 1 || i == 3
-        val color = when {
-            isAnomaly -> CriticalRed
-            i == scanIndex -> accent
-            else -> CyberCyan.copy(alpha = 0.35f)
-        }
-        drawRect(
-            color = color.copy(alpha = 0.18f),
-            topLeft = Offset(x, topY),
-            size = Size(blockWidth, blockHeight)
-        )
-        drawRect(
-            color = color,
-            topLeft = Offset(x, topY),
-            size = Size(blockWidth, blockHeight),
-            style = Stroke(width = 1.5.dp.toPx())
+private fun DrawScope.drawScanShieldCheck(phase: Float, accent: Color) {
+    drawPulsingShield(phase, accent)
+    val scanY = size.height * (0.18f + 0.64f * phase)
+    drawLine(
+        color = Color.White.copy(alpha = 0.75f),
+        start = Offset(size.width * 0.18f, scanY),
+        end = Offset(size.width * 0.82f, scanY),
+        strokeWidth = 3.dp.toPx(),
+        cap = StrokeCap.Round
+    )
+    val check = Path().apply {
+        moveTo(size.width * 0.40f, size.height * 0.52f)
+        lineTo(size.width * 0.48f, size.height * 0.62f)
+        lineTo(size.width * 0.64f, size.height * 0.40f)
+    }
+    drawPath(check, accent, style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round))
+}
+
+private fun DrawScope.drawRadarBlock(phase: Float, radar: Float, accent: Color) {
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val maxR = size.minDimension * 0.38f
+    repeat(3) { ring ->
+        drawCircle(
+            color = accent.copy(alpha = 0.18f + ring * 0.08f),
+            radius = maxR * (0.45f + ring * 0.25f),
+            center = Offset(cx, cy),
+            style = Stroke(width = 2.dp.toPx())
         )
     }
-
-    // Shannon entropy waveform across bottom band
-    val path = Path()
-    val waveBaseY = size.height * 0.76f
-    val amplitude = size.height * 0.16f
-    val steps = 40
-    for (s in 0..steps) {
-        val t = s / steps.toFloat()
-        val x = t * size.width
-        val y = waveBaseY - sin((t * 4f + phase) * 2f * PI).toFloat() * amplitude *
-            (if (t in 0.25f..0.65f) 1f else 0.4f)
-        if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    rotate(radar, Offset(cx, cy)) {
+        drawLine(
+            color = accent,
+            start = Offset(cx, cy),
+            end = Offset(cx, cy - maxR),
+            strokeWidth = 3.dp.toPx(),
+            cap = StrokeCap.Round
+        )
     }
-    drawPath(
-        path = path,
+    val blocked = ((phase * 6).toInt() % 6)
+    repeat(6) { i ->
+        val angle = (i / 6f) * 2f * PI.toFloat()
+        val r = maxR * 0.72f
+        val point = Offset(cx + cos(angle) * r, cy + sin(angle) * r)
+        drawCircle(
+            color = if (i == blocked) CriticalRed else accent.copy(alpha = 0.7f),
+            radius = if (i == blocked) 10.dp.toPx() else 6.dp.toPx(),
+            center = point
+        )
+    }
+}
+
+private fun DrawScope.drawVaultLock(phase: Float, accent: Color) {
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val w = size.minDimension * 0.42f
+    val h = size.minDimension * 0.34f
+    val bounce = 6.dp.toPx() * sin(phase * 2f * PI).toFloat()
+    drawRoundRect(
+        color = accent.copy(alpha = 0.16f),
+        topLeft = Offset(cx - w / 2f, cy - h / 2f + 18.dp.toPx()),
+        size = Size(w, h),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx(), 18.dp.toPx())
+    )
+    drawRoundRect(
         color = accent,
-        style = Stroke(width = 2.dp.toPx())
+        topLeft = Offset(cx - w / 2f, cy - h / 2f + 18.dp.toPx()),
+        size = Size(w, h),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+        style = Stroke(width = 5.dp.toPx())
     )
-
-    // X-ray sweep beam
-    val sweepX = size.width * phase
-    drawLine(
-        color = accent.copy(alpha = 0.85f),
-        start = Offset(sweepX, size.height * 0.22f),
-        end = Offset(sweepX, size.height * 0.88f),
-        strokeWidth = 2.dp.toPx()
+    drawArc(
+        color = accent,
+        startAngle = 200f,
+        sweepAngle = 140f,
+        useCenter = false,
+        topLeft = Offset(cx - w * 0.28f, cy - h * 0.72f + bounce),
+        size = Size(w * 0.56f, h * 0.7f),
+        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
     )
+    drawCircle(accent, 8.dp.toPx(), Offset(cx, cy + 18.dp.toPx()))
 }
 
-private fun DrawScope.drawKeystoreMemoryCellCanvas(phase: Float, accent: Color) {
-    // 4x2 sealed hardware memory blocks + key-bus traces
-    val cols = 4
-    val rows = 2
-    val pad = 16.dp.toPx()
-    val gap = 10.dp.toPx()
-    val cellW = (size.width - pad * 2 - gap * (cols - 1)) / cols
-    val cellH = (size.height * 0.44f - gap) / rows
-    val startY = size.height * 0.24f
-    val activeCell = ((phase * (cols * rows)).toInt()) % (cols * rows)
-
-    var idx = 0
-    for (r in 0 until rows) {
-        for (c in 0 until cols) {
-            val x = pad + c * (cellW + gap)
-            val y = startY + r * (cellH + gap)
-            val isHighlighted = idx == activeCell
-            val borderColor = if (isHighlighted) accent else TacticalBorder
-            drawRoundRect(
-                color = borderColor.copy(alpha = if (isHighlighted) 0.28f else 0.12f),
-                topLeft = Offset(x, y),
-                size = Size(cellW, cellH),
-                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-            )
-            drawRoundRect(
-                color = borderColor,
-                topLeft = Offset(x, y),
-                size = Size(cellW, cellH),
-                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                style = Stroke(width = 1.5.dp.toPx())
-            )
-            // Internal bit stripe
-            drawLine(
-                color = borderColor,
-                start = Offset(x + 8.dp.toPx(), y + cellH * 0.5f),
-                end = Offset(x + cellW - 8.dp.toPx(), y + cellH * 0.5f),
-                strokeWidth = 2.dp.toPx()
-            )
-            idx++
-        }
-    }
-
-    // Bottom 15s hardware auth decay bar preview
-    val barY = size.height * 0.80f
-    val barW = size.width - pad * 2
-    drawRect(
-        color = TacticalBorder,
-        topLeft = Offset(pad, barY),
-        size = Size(barW, 8.dp.toPx())
-    )
-    drawRect(
-        color = AmberWarning,
-        topLeft = Offset(pad, barY),
-        size = Size(barW * (1f - phase), 8.dp.toPx())
-    )
-}
-
-private fun DrawScope.drawProfilesAuditCanvas(phase: Float, accent: Color) {
-    val pad = 18.dp.toPx()
-    val railColors = listOf(CyberCyan, AmberWarning, CriticalRed)
-    val selectedRail = ((phase * 3f).toInt()).coerceIn(0, 2)
-    val railHeight = 20.dp.toPx()
-    val startY = size.height * 0.25f
-
-    railColors.forEachIndexed { idx, color ->
-        val y = startY + idx * (railHeight + 10.dp.toPx())
-        val isActive = idx == selectedRail
-        val fullW = size.width - pad * 2
-        drawRect(
-            color = color.copy(alpha = if (isActive) 0.24f else 0.08f),
-            topLeft = Offset(pad, y),
-            size = Size(fullW, railHeight)
-        )
-        drawRect(
-            color = if (isActive) color else TacticalBorder,
-            topLeft = Offset(pad, y),
-            size = Size(fullW, railHeight),
-            style = Stroke(width = if (isActive) 2.dp.toPx() else 1.dp.toPx())
-        )
-        // Side active bar indicator
-        drawRect(
-            color = color,
-            topLeft = Offset(pad, y),
-            size = Size(6.dp.toPx(), railHeight)
-        )
-    }
-
-    // SHA-256 hash matrix cells at bottom
-    val cells = 16
-    val cellGap = 3.dp.toPx()
-    val cellW = (size.width - pad * 2 - cellGap * (cells - 1)) / cells
-    val hashY = size.height * 0.78f
-    for (i in 0 until cells) {
-        val lit = ((i + (phase * 16).toInt()) % 3) != 0
-        drawRect(
-            color = if (lit) accent.copy(alpha = 0.8f) else TacticalBorderSubtle,
-            topLeft = Offset(pad + i * (cellW + cellGap), hashY),
-            size = Size(cellW, 14.dp.toPx())
+private fun DrawScope.drawReadySummary(phase: Float, accent: Color) {
+    drawPulsingShield(phase, accent)
+    val labels = 4
+    repeat(labels) { i ->
+        val y = size.height * (0.18f + i * 0.16f)
+        val lit = ((phase * labels).toInt() % labels) == i
+        drawRoundRect(
+            color = if (lit) accent else accent.copy(alpha = 0.25f),
+            topLeft = Offset(size.width * 0.12f, y),
+            size = Size(size.width * 0.18f, 10.dp.toPx()),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx())
         )
     }
 }

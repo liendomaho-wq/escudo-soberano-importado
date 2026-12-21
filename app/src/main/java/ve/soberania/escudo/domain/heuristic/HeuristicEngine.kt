@@ -1,6 +1,7 @@
 package ve.soberania.escudo.domain.heuristic
 
 import ve.soberania.escudo.domain.HostsListParser
+import ve.soberania.escudo.domain.idn.IdnSafety
 import java.util.Locale
 import kotlin.math.ln
 
@@ -42,6 +43,15 @@ class HeuristicEngine {
             rawText = trimmedInput,
             findings = findings
         )
+        evaluateBrandImpersonation(
+            authorities = parsedAuthorities,
+            findings = findings
+        )
+        evaluateAbusedTlds(
+            authorities = parsedAuthorities,
+            rawText = trimmedInput,
+            findings = findings
+        )
 
         val totalScore = findings.sumOf { it.points }.coerceIn(0, 100)
         val riskLevel = when {
@@ -67,16 +77,16 @@ class HeuristicEngine {
     ) {
         val punycodeHosts = authorities
             .map { it.host.lowercase(Locale.ROOT) }
-            .filter { host -> host.split('.').any { label -> label.startsWith("xn--") } }
+            .filter { host -> IdnSafety.isSuspiciousIdnOrHomograph(host) }
             .distinct()
 
         if (punycodeHosts.isNotEmpty()) {
             findings += HeuristicFinding(
                 vector = AttackVector.HOMOGRAPH_PUNYCODE,
-                ruleTitle = "Dominio Punycode (IDN xn--)",
+                ruleTitle = "Dominio IDN o Punycode sospechoso",
                 severity = RiskLevel.CRITICO,
                 points = 45,
-                technicalExplanation = "El dominio usa codificación Punycode ('xn--'), técnica frecuente para ocultar caracteres Unicode no latinos que imitan marcas o entidades legítimas.",
+                technicalExplanation = "El dominio usa caracteres no latinos, diacríticos atípicos o Punycode engañoso. Los dominios españoles legítimos con ñ o acentos no se marcan por sí solos.",
                 matchedEvidence = punycodeHosts.joinToString(", ")
             )
         }
@@ -219,6 +229,9 @@ class HeuristicEngine {
             if (isAnyLiteralOrObfuscatedIp(host) || PERCENT_ENCODED_REGEX.containsMatchIn(host)) {
                 return@forEach
             }
+            if (isKnownCdnHostname(host) || OfficialBrandCatalog.isOfficialHost(host)) {
+                return@forEach
+            }
 
             val labels = host.split('.').filter { it.isNotEmpty() }
             val suffixCount = publicSuffixLabelCount(labels)
@@ -271,6 +284,73 @@ class HeuristicEngine {
                     matchedEvidence = matches.take(3).joinToString(", ")
                 )
             }
+        }
+    }
+
+    private fun evaluateBrandImpersonation(
+        authorities: List<UrlAuthority>,
+        findings: MutableList<HeuristicFinding>
+    ) {
+        val impersonations = authorities.mapNotNull { auth ->
+            val host = IdnSafety.toUnicodeDomain(auth.host)
+            if (OfficialBrandCatalog.isOfficialHost(host)) {
+                return@mapNotNull null
+            }
+            val brand = OfficialBrandCatalog.detectImpersonatedBrand(host) ?: return@mapNotNull null
+            "$host (imita $brand)"
+        }.distinct()
+
+        if (impersonations.isNotEmpty()) {
+            findings += HeuristicFinding(
+                vector = AttackVector.BRAND_IMPERSONATION,
+                ruleTitle = "Posible suplantación de banco o servicio local",
+                severity = RiskLevel.CRITICO,
+                points = 40,
+                technicalExplanation = "El enlace usa el nombre de un banco o servicio venezolano/LatAm conocido, pero el dominio no coincide con el sitio oficial.",
+                matchedEvidence = impersonations.joinToString("; ")
+            )
+        }
+    }
+
+    private fun evaluateAbusedTlds(
+        authorities: List<UrlAuthority>,
+        rawText: String,
+        findings: MutableList<HeuristicFinding>
+    ) {
+        val loweredText = rawText.lowercase(Locale.ROOT)
+        val hasBrandOrPayment = OfficialBrandCatalog.textMentionsBrandOrPayment(loweredText)
+        val hasUrgency = URGENCY_HINT_REGEX.containsMatchIn(rawText)
+
+        val hits = authorities.mapNotNull { auth ->
+            val host = auth.host.lowercase(Locale.ROOT)
+            if (OfficialBrandCatalog.isOfficialHost(host) || isKnownCdnHostname(host)) {
+                return@mapNotNull null
+            }
+            val tld = host.substringAfterLast('.', missingDelimiterValue = "")
+            if (tld.isEmpty()) return@mapNotNull null
+            val alwaysRisky = tld in ALWAYS_ABUSED_TLDS
+            val infoWithContext = tld == "info" && (hasBrandOrPayment || hasUrgency)
+            if (!alwaysRisky && !infoWithContext) return@mapNotNull null
+            val extra = if (hasBrandOrPayment || hasUrgency) " con marca, pago o urgencia" else ""
+            "$host (.$tld$extra)"
+        }.distinct()
+
+        if (hits.isNotEmpty()) {
+            val boosted = hits.any { it.contains("con marca") }
+            findings += HeuristicFinding(
+                vector = AttackVector.ABUSED_TLD,
+                ruleTitle = "Extensión de dominio frecuentemente abusada",
+                severity = if (boosted) RiskLevel.CRITICO else RiskLevel.MEDIO,
+                points = if (boosted) 30 else 20,
+                technicalExplanation = "Extensiones como .tk, .ml, .ga, .cf, .gq, .xyz, .top, .click, .cfd o .sbs se usan mucho en campañas desechables de phishing, sobre todo junto a bancos o avisos urgentes.",
+                matchedEvidence = hits.joinToString("; ")
+            )
+        }
+    }
+
+    private fun isKnownCdnHostname(host: String): Boolean {
+        return KNOWN_CDN_SUFFIXES.any { suffix ->
+            host == suffix || host.endsWith(".$suffix")
         }
     }
 
@@ -586,7 +666,163 @@ class HeuristicEngine {
                     """\b(c[oó]digo (?:de )?(?:verificaci[oó]n|seguridad|sms|otp|6 d[ií]gitos)|reenv[ií]a (?:el|este) c[oó]digo|pin de seguridad|cvv|clave din[aá]mica|token de acceso)\b""",
                     RegexOption.IGNORE_CASE
                 )
+            ),
+            SpanishSmishingRule(
+                title = "Pedido local de actualización o verificación de datos",
+                severity = RiskLevel.MEDIO,
+                points = 25,
+                explanation = "Campañas locales piden 'actualizar' o 'verificar' datos bancarios mediante un enlace; los bancos venezolanos no solicitan eso por SMS o WhatsApp.",
+                regex = Regex(
+                    """\b(actualizaci[oó]n de datos|verifique sus datos|verifica(?:r)? (?:sus|tus) datos|actualice sus datos|actualizar (?:sus|tus) datos)\b""",
+                    RegexOption.IGNORE_CASE
+                )
+            ),
+            SpanishSmishingRule(
+                title = "Alerta falsa de Pago Móvil, Cashea o Sistema Patria",
+                severity = RiskLevel.CRITICO,
+                points = 30,
+                explanation = "Imita avisos de Pago Móvil, cuotas vencidas de Cashea o bonos del Sistema Patria para robar claves o inducir transferencias.",
+                regex = Regex(
+                    """\b((?:pago\s*m[oó]vil).{0,40}(?:recibiste|recibio|recibió|alerta|bloquead|suspend)|(?:cashea).{0,40}(?:mora|vencid|atrasad|deuda|cuota)|(?:sistema\s*)?patria.{0,40}(?:bono|clave|carnet)|bono (?:activo|patria|guerra)|carnet de la patria)\b""",
+                    RegexOption.IGNORE_CASE
+                )
+            ),
+            SpanishSmishingRule(
+                title = "Suplantación de CICPC o pedido del código de WhatsApp",
+                severity = RiskLevel.CRITICO,
+                points = 40,
+                explanation = "Imita al CICPC o a un soporte oficial para que dictes o reenvíes el código de WhatsApp. Esa combinación es un robo de cuenta clásico.",
+                regex = Regex(
+                    """\b((?:cicpc).{0,48}(?:c[oó]digo|whatsapp|otp|verific)|(?:c[oó]digo|otp).{0,32}(?:cicpc)|whatsapp.{0,40}(?:cicpc|funcionario|investigaci[oó]n))\b""",
+                    RegexOption.IGNORE_CASE
+                )
+            ),
+            SpanishSmishingRule(
+                title = "Sorteo falso de Farmatodo, Mercantil u otra marca local",
+                severity = RiskLevel.CRITICO,
+                points = 35,
+                explanation = "Usa un sorteo o premio falso de Farmatodo, Mercantil u otra marca conocida para que abras un enlace o entregues datos.",
+                regex = Regex(
+                    """\b((?:farmatodo|mercantil|banesco|bdv|banco de venezuela).{0,40}(?:sorteo|premio|ganaste|rifa)|(?:sorteo|premio|rifa).{0,40}(?:farmatodo|mercantil|banesco))\b""",
+                    RegexOption.IGNORE_CASE
+                )
+            ),
+            SpanishSmishingRule(
+                title = "Pedido de dictar o compartir código SMS / WhatsApp",
+                severity = RiskLevel.CRITICO,
+                points = 40,
+                explanation = "Solicita dictar, reenviar o compartir el código SMS, OTP o de WhatsApp. Nadie de un banco o de soporte legítimo debe pedirte ese código.",
+                regex = Regex(
+                    """\b((?:dicta(?:me)?|pasa(?:me)?|env[ií]a(?:me)?|comparte|reenv[ií]a|dime).{0,24}(?:c[oó]digo|otp|sms)|c[oó]digo (?:de )?(?:whatsapp|sms|verificaci[oó]n).{0,20}(?:dict|compart|reenv|envi))""",
+                    RegexOption.IGNORE_CASE
+                )
             )
         )
+
+        private val ALWAYS_ABUSED_TLDS = setOf(
+            "tk", "ml", "ga", "cf", "gq", "xyz", "top", "click", "cfd", "sbs"
+        )
+
+        private val URGENCY_HINT_REGEX = Regex(
+            """\b(urgente|inmediato|bloquead|suspend|vence|mora|24 horas|48 horas)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val KNOWN_CDN_SUFFIXES = setOf(
+            "cloudfront.net", "akamai.net", "akamaized.net", "akamaihd.net",
+            "fastly.net", "cloudflare.com", "cloudflare.net", "jsdelivr.net",
+            "googleapis.com", "gstatic.com", "googleusercontent.com",
+            "azureedge.net", "fbcdn.net", "twimg.com", "whatsapp.net"
+        )
+    }
+}
+
+internal object OfficialBrandCatalog {
+
+    private val OFFICIAL_SUFFIXES = setOf(
+        "bancodevenezuela.com",
+        "bdv.com.ve",
+        "banesco.com",
+        "banesco.com.ve",
+        "mercantilbanco.com",
+        "mercantilbanco.com.ve",
+        "provincial.com",
+        "bbva.com.ve",
+        "bbva.provincial.com",
+        "bnc.com.ve",
+        "bncenlinea.com",
+        "bancamiga.com",
+        "bancamiga.com.ve",
+        "cashea.app",
+        "cashea.com.ve",
+        "patria.org.ve",
+        "zoom.red",
+        "zoom.com.ve",
+        "mrw.com.ve",
+        "mrwve.com",
+        "domesa.com.ve",
+        "tealca.com",
+        "tealca.com.ve",
+        "binance.com",
+        "binance.info"
+    )
+
+    private val BRAND_TOKENS = listOf(
+        "bancodevenezuela" to "Banco de Venezuela",
+        "banesco" to "Banesco",
+        "mercantil" to "Mercantil",
+        "provincial" to "BBVA Provincial",
+        "bancamiga" to "Bancamiga",
+        "pagomovil" to "Pago Móvil",
+        "pago-movil" to "Pago Móvil",
+        "cashea" to "Cashea",
+        "sistemapatria" to "Sistema Patria",
+        "patria" to "Sistema Patria",
+        "domesa" to "Domesa",
+        "tealca" to "Tealca",
+        "binance" to "Binance",
+        "bdv" to "Banco de Venezuela",
+        "bnc" to "BNC",
+        "mrw" to "MRW",
+        "usdt" to "USDT"
+    )
+
+    fun isOfficialHost(host: String): Boolean {
+        val normalized = host.trim().trimEnd('.').lowercase(Locale.ROOT)
+        return OFFICIAL_SUFFIXES.any { suffix ->
+            normalized == suffix || normalized.endsWith(".$suffix")
+        }
+    }
+
+    fun detectImpersonatedBrand(host: String): String? {
+        val lowered = host.lowercase(Locale.ROOT)
+        val labels = lowered.split('.', '-', '_').filter { it.isNotEmpty() }
+        BRAND_TOKENS.forEach { (token, brand) ->
+            val tokenParts = token.split('-')
+            val labelHit = labels.any { label ->
+                label == token || label.contains(token) && token.length >= 5
+            }
+            val joinedHit = tokenParts.size > 1 && lowered.contains(token)
+            if (labelHit || joinedHit) {
+                return brand
+            }
+        }
+        if (labels.any { it == "bbva" || it.contains("bbva") } && !isOfficialHost(lowered)) {
+            return "BBVA Provincial"
+        }
+        if (labels.any { it == "zoom" } &&
+            (lowered.contains("envio") || lowered.contains("paquete") || lowered.contains("guia"))
+        ) {
+            return "Zoom"
+        }
+        return null
+    }
+
+    fun textMentionsBrandOrPayment(loweredText: String): Boolean {
+        return BRAND_TOKENS.any { (token, _) -> loweredText.contains(token.replace("-", " ")) || loweredText.contains(token) } ||
+            loweredText.contains("banco") ||
+            loweredText.contains("pago móvil") ||
+            loweredText.contains("pago movil") ||
+            loweredText.contains("clave")
     }
 }

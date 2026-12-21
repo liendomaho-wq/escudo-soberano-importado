@@ -17,5 +17,6 @@ data class BlockedDomainEntity(
     companion object {
         const val SOURCE_MANUAL = "MANUAL"
         const val SOURCE_IMPORTED = "IMPORTED"
+        const val SOURCE_DEFAULT = "DEFAULT"
     }
 }

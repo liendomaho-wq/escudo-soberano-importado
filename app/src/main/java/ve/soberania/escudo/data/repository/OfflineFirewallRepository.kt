@@ -14,6 +14,7 @@ import ve.soberania.escudo.data.local.BlockedDomainEntity
 import ve.soberania.escudo.data.local.DnsLogDao
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.HostsListParser
+import ve.soberania.escudo.domain.blocklist.DefaultBlocklistSeeder
 import ve.soberania.escudo.domain.model.FirewallStatus
 import ve.soberania.escudo.domain.model.SecurityProfile
 import ve.soberania.escudo.domain.report.AuditPdfGenerator
@@ -27,11 +28,18 @@ import java.nio.charset.StandardCharsets
 class OfflineFirewallRepository(
     context: Context,
     private val blockedDomainDao: BlockedDomainDao,
-    private val dnsLogDao: DnsLogDao
+    private val dnsLogDao: DnsLogDao,
+    private val defaultBlocklistSeeder: DefaultBlocklistSeeder = DefaultBlocklistSeeder(
+        context = context,
+        blockedDomainDao = blockedDomainDao,
+        index = ve.soberania.escudo.domain.blocklist.BlocklistIndex()
+    )
 ) : FirewallRepository {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    suspend fun ensureDefaultBlocklistLoaded(): Int = defaultBlocklistSeeder.seedIfNeeded()
 
     private val _upstreamDns = MutableStateFlow(loadInitialUpstreamDns())
     override val upstreamDns: StateFlow<String> = _upstreamDns.asStateFlow()
@@ -90,6 +98,7 @@ class OfflineFirewallRepository(
                 )
             )
         }
+        defaultBlocklistSeeder.refreshCustomIndex()
         return Result.success(normalized)
     }
 
@@ -125,6 +134,7 @@ class OfflineFirewallRepository(
                 batch.clear()
             }
 
+            defaultBlocklistSeeder.refreshCustomIndex()
             importedCount
         }
     }
@@ -156,6 +166,7 @@ class OfflineFirewallRepository(
     override suspend fun clearBlocklist() {
         withContext(Dispatchers.IO) {
             blockedDomainDao.clearAll()
+            defaultBlocklistSeeder.refreshCustomIndex()
         }
     }
 

@@ -96,6 +96,7 @@ fun AuditoriaScreen(
     onConfirmClearLogs: () -> Unit,
     onDismissClearLogsConfirmation: () -> Unit,
     onDismissMessages: () -> Unit,
+    onReplayStartGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -149,6 +150,15 @@ fun AuditoriaScreen(
                 secondaryBadgeText = "REPORTE A4 + SHA-256",
                 secondaryBadgeColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            OutlinedButton(
+                onClick = onReplayStartGuide,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auditoria_replay_guide_button")
+            ) {
+                Text("Ver guía de inicio")
+            }
 
             AnimatedVisibility(visible = uiState.statusMessage != null || uiState.errorMessage != null) {
                 val isError = uiState.errorMessage != null
