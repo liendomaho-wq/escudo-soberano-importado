@@ -11,6 +11,8 @@ import ve.soberania.escudo.domain.blocklist.BlocklistIndex
 import ve.soberania.escudo.domain.blocklist.DefaultBlocklistSeeder
 import ve.soberania.escudo.security.DevicePostureProbe
 import ve.soberania.escudo.security.InstalledAppAuditor
+import ve.soberania.escudo.security.MalwareSignatureStore
+import ve.soberania.escudo.security.PerAppFirewallStore
 import ve.soberania.escudo.domain.context.ContextManager
 import ve.soberania.escudo.domain.heuristic.HeuristicEngine
 import ve.soberania.escudo.security.DnsBypassDetector
@@ -55,8 +57,16 @@ class AppContainer(context: Context) {
         )
     }
 
+    val malwareSignatureStore: MalwareSignatureStore by lazy {
+        MalwareSignatureStore(appContext)
+    }
+
+    val perAppFirewallStore: PerAppFirewallStore by lazy {
+        PerAppFirewallStore(appContext)
+    }
+
     val installedAppAuditor: InstalledAppAuditor by lazy {
-        InstalledAppAuditor(appContext)
+        InstalledAppAuditor(appContext, malwareSignatureStore)
     }
 
     val devicePostureProbe: DevicePostureProbe by lazy {

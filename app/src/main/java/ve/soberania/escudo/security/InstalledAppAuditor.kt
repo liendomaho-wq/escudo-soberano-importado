@@ -10,10 +10,33 @@ import android.view.accessibility.AccessibilityManager
 import ve.soberania.escudo.domain.audit.AppPermissionSnapshot
 import ve.soberania.escudo.domain.audit.AppRiskScore
 import ve.soberania.escudo.domain.audit.AppRiskScorer
+import ve.soberania.escudo.domain.integrity.FileIntegrityVerifier
+import java.io.File
 
-class InstalledAppAuditor(private val context: Context) {
+data class UserAppListing(
+    val packageName: String,
+    val appLabel: String
+)
+
+class InstalledAppAuditor(
+    private val context: Context,
+    private val signatureStore: MalwareSignatureStore = MalwareSignatureStore(context)
+) {
 
     fun scanUserApps(): List<AppRiskScore> {
+        val signatures = signatureStore.load()
+        return userSnapshots().map { snapshot ->
+            AppRiskScorer.score(snapshot, signatures)
+        }.sortedWith(compareByDescending<AppRiskScore> { it.score }.thenBy { it.appLabel.lowercase() })
+    }
+
+    fun listUserApps(): List<UserAppListing> {
+        return userSnapshots()
+            .map { UserAppListing(it.packageName, it.appLabel.ifBlank { it.packageName }) }
+            .sortedBy { it.appLabel.lowercase() }
+    }
+
+    private fun userSnapshots(): List<AppPermissionSnapshot> {
         val pm = context.packageManager
         val packages = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -31,20 +54,25 @@ class InstalledAppAuditor(private val context: Context) {
             val appInfo = info.applicationInfo ?: return@mapNotNull null
             val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
             if (isSystem) return@mapNotNull null
+            if (info.packageName == context.packageName) return@mapNotNull null
             val label = runCatching { pm.getApplicationLabel(appInfo).toString() }
                 .getOrDefault(info.packageName)
             val installer = installerPackage(pm, info.packageName)
-            val snapshot = AppPermissionSnapshot(
+            val hash = runCatching {
+                File(appInfo.sourceDir).inputStream().use { FileIntegrityVerifier.sha256Hex(it) }
+            }.getOrNull()
+            AppPermissionSnapshot(
                 packageName = info.packageName,
                 appLabel = label,
                 permissions = info.requestedPermissions?.toSet().orEmpty(),
                 installerPackage = installer,
                 isSystemApp = false,
                 hasAccessibilityService = info.packageName in accessibilityPackages,
-                hasDeviceAdmin = info.packageName in adminPackages
+                hasDeviceAdmin = info.packageName in adminPackages,
+                hasLauncherActivity = pm.getLaunchIntentForPackage(info.packageName) != null,
+                apkSha256 = hash
             )
-            AppRiskScorer.score(snapshot)
-        }.sortedWith(compareByDescending<AppRiskScore> { it.score }.thenBy { it.appLabel.lowercase() })
+        }
     }
 
     private fun installerPackage(pm: PackageManager, packageName: String): String? {

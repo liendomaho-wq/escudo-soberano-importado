@@ -7,7 +7,9 @@ data class AppPermissionSnapshot(
     val installerPackage: String?,
     val isSystemApp: Boolean,
     val hasAccessibilityService: Boolean = false,
-    val hasDeviceAdmin: Boolean = false
+    val hasDeviceAdmin: Boolean = false,
+    val hasLauncherActivity: Boolean = true,
+    val apkSha256: String? = null
 )
 
 data class AppRiskFinding(
@@ -36,7 +38,10 @@ object AppRiskScorer {
         "com.samsung.android.packageinstaller"
     )
 
-    fun score(snapshot: AppPermissionSnapshot): AppRiskScore {
+    fun score(
+        snapshot: AppPermissionSnapshot,
+        signatures: MalwareSignatureTable = MalwareSignatureTable()
+    ): AppRiskScore {
         if (snapshot.isSystemApp) {
             return AppRiskScore(
                 packageName = snapshot.packageName,
@@ -94,6 +99,33 @@ object AppRiskScorer {
                 severity = "CRITICO",
                 points = 40,
                 explanation = "Puede leer llamadas, contactos, ubicación precisa y micrófono o cámara. Esa combinación es típica de stalkerware."
+            )
+        }
+
+        val overlayOrNetOrBoot = overlay || internet || boot
+        val blankLabel = snapshot.appLabel.isBlank() || snapshot.appLabel == snapshot.packageName
+        if (!snapshot.hasLauncherActivity && overlayOrNetOrBoot) {
+            findings += AppRiskFinding(
+                pattern = "GHOST_APP",
+                severity = "CRITICO",
+                points = 40,
+                explanation = "Es una app fantasma: no tiene icono en el escritorio y pide superposición, Internet o arranque automático. Así se esconde el adware en muchos Xiaomi, Tecno, Infinix y Samsung."
+            )
+        } else if (blankLabel && overlayOrNetOrBoot) {
+            findings += AppRiskFinding(
+                pattern = "GHOST_APP",
+                severity = "ALTO",
+                points = 30,
+                explanation = "La app tiene un nombre vacío o sospechoso y pide permisos de adware. Revisa si realmente la instalaste."
+            )
+        }
+
+        signatures.match(snapshot.apkSha256)?.let { hit ->
+            findings += AppRiskFinding(
+                pattern = "KNOWN_SIGNATURE",
+                severity = "CRITICO",
+                points = 50,
+                explanation = "El SHA-256 del APK coincide con la firma local ${hit.family} / ${hit.name}."
             )
         }
 

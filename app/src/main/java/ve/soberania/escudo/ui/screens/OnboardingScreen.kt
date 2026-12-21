@@ -103,22 +103,22 @@ private val ONBOARDING_PAGES = listOf(
     OnboardingPageSpec(
         eyebrow = "Estafas y phishing",
         title = "Revisa mensajes sospechosos",
-        body = "Pega un SMS o WhatsApp, o compártelo con Escudo Soberano. La app detecta bancos falsos, Pago Móvil, Cashea, Patria y enlaces peligrosos.",
+        body = "Pega un SMS o WhatsApp, o deja que el escudo 24/7 lea las notificaciones en el teléfono. Detecta CICPC falso, bancos, Farmatodo, Cashea, Patria y enlaces peligrosos.",
         bullets = listOf(
             "Copia y pega, o usa el menú Compartir de Android",
-            "Te avisa si te piden dictar un código SMS u OTP",
-            "Marca sitios oficiales para no asustarte de más"
+            "El escudo de notificaciones avisa sin guardar el texto",
+            "El escáner QR muestra la URL real y nunca la abre sola"
         ),
         accent = AmberWarning
     ),
     OnboardingPageSpec(
         eyebrow = "Protección del teléfono",
         title = "Cortafuegos, Wi-Fi y spyware",
-        body = "Bloquea más de 2.000 dominios de anuncios, rastreadores, malware y estafas. También revisa apps instaladas y la salud de tu Wi-Fi.",
+        body = "Bloquea 4.501 dominios de anuncios, rastreadores, malware y estafas. Vigila APKs nuevos, apps fantasma y puede cortar Internet a una app sospechosa.",
         bullets = listOf(
-            "Lista profesional por categorías que puedes apagar o encender",
-            "Auditor de spyware y troyanos bancarios",
-            "Índice de seguridad de 0 a 100 con pasos claros"
+            "Lista profesional de 4.501 dominios por categorías",
+            "Escáner antimalware y aviso al instalar un APK de riesgo",
+            "Cortafuegos por app e índice de seguridad de 0 a 100"
         ),
         accent = CyberCyan
     ),

@@ -1,4 +1,4 @@
-# Informe de ciberdefensa — Escudo Soberano v1.2.0
+# Informe de ciberdefensa — Escudo Soberano v1.3.0
 
 Fecha de verificación: 21 de diciembre de 2026  
 Entorno: JDK 17, Android SDK 35, `./gradlew test` y `./gradlew assembleRelease`
@@ -7,13 +7,14 @@ Entorno: JDK 17, Android SDK 35, `./gradlew test` y `./gradlew assembleRelease`
 
 | Comando | Resultado |
 |---|---|
-| `./gradlew test` | **60/60 pruebas en verde** |
+| `./gradlew test` | **66/66 pruebas en verde** |
 | `./gradlew assembleRelease` | **APK release generado con R8** |
 
 ## Suites ejecutadas
 
 | Suite | Pruebas | Fallos |
 |---|---:|---:|
+| `Realtime247ModulesTest` | 6 | 0 |
 | `DefinitiveModulesTest` | 5 | 0 |
 | `DnsFirewallCyberdefenseTest` | 7 | 0 |
 | `AntiScamCorpusTest` | 2 | 0 |
@@ -26,26 +27,27 @@ Entorno: JDK 17, Android SDK 35, `./gradlew test` y `./gradlew assembleRelease`
 | `HostsListParserTest` | 2 | 0 |
 | `ExampleRobolectricTest` | 1 | 0 |
 | `ExampleUnitTest` | 1 | 0 |
-| **Total** | **60** | **0** |
+| **Total** | **66** | **0** |
 
-## Defensas verificadas en v1.2.0
+## Defensas verificadas en v1.3.0
 
-- Auditor de apps: troyano bancario, ladrón de OTP y stalkerware puntúan alto; calculadora y notas quedan en 0.
-- Índice de seguridad: dispositivo débil (Wi-Fi abierta + ADB + sin bloqueo) queda en crítico; dispositivo endurecido obtiene 100.
-- Lista categorizada: **4.501 dominios** (publicidad 1.456, rastreadores 748, malware 743, phishing 1.554), búsqueda indexada y apagado por categoría.
-- Modo pánico: cambia a Aislamiento Total y bloquea la bóveda.
-- SHA-256: un byte alterado hace fallar la comparación.
+- App fantasma sin icono + overlay + Internet: marcada Alto/Crítico.
+- Firma SHA-256 local: un hash conocido dispara `KNOWN_SIGNATURE`.
+- `PACKAGE_ADDED`: APK sideload con accesibilidad/SMS alerta; WhatsApp de Play Store no alerta.
+- Notificaciones: CICPC + código de WhatsApp y sorteo falso de Farmatodo alertan; un chat familiar no. El veredicto no retiene el texto original.
+- QR: `multa-transito-falsa.tk` en lista negra queda en Peligro; `https://www.banesco.com/` queda Seguro.
+- Cortafuegos por app: la regla de bloqueo se persiste y se recarga.
 
-También se mantienen las defensas v1.1.0: SERVFAIL, lista inicial, bóveda, respaldo y corpus antiestafa.
+También se mantienen las defensas v1.2.0: lista de **4.501 dominios**, índice 0–100, modo pánico, SHA-256, SERVFAIL, bóveda y corpus antiestafa.
 
-## Limitaciones honestas
+## Notas honestas de batería y sistema
 
-- El filtro es DNS local y no descifra HTTPS.
-- DNS privado, DoH e IPv6 pueden evadir parte del filtro.
-- El auditor de apps ve permisos y servicios activos; no analiza el código interno de cada APK.
-- El índice de Wi-Fi es una estimación local y puede variar según la versión de Android.
-- Android puede detener la VPN por batería.
-- La clave de la bóveda puede invalidarse al cambiar huellas o PIN.
+- La vigilancia de APKs y el escudo de notificaciones son por eventos: no hay bucles de sondeo.
+- El escáner QR usa la cámara solo mientras esa tarjeta está abierta.
+- El cortafuegos por app usa un solo `VpnService`. Con apps bloqueadas, esas apps entran al túnel y su tráfico se descarta; las demás salen del VPN y siguen con Internet. En ese modo el filtro DNS no cubre a las apps permitidas, porque Android no deja mezclar dos VPN.
+- DNS privado, DoH e IPv6 pueden evadir parte del filtro DNS.
+- Android puede detener la VPN o el listener de notificaciones por batería o por ajustes restringidos en APKs instalados a mano.
+- La tabla de firmas incluida trae la muestra de prueba EICAR y admite importar listas nuevas; no pretende ser un antivirus comercial completo.
 
 ## Artefacto
 

@@ -53,6 +53,8 @@
 -keep class ve.soberania.escudo.service.VpnFirewallService { *; }
 -keep class ve.soberania.escudo.service.BootCompletedReceiver { *; }
 -keep class ve.soberania.escudo.service.EscudoTileService { *; }
+-keep class ve.soberania.escudo.service.PackageAddedReceiver { *; }
+-keep class ve.soberania.escudo.service.ScamNotificationListenerService { *; }
 -keep class ve.soberania.escudo.EscudoSoberanoApp { *; }
 
 # Jetpack Compose & ViewModels

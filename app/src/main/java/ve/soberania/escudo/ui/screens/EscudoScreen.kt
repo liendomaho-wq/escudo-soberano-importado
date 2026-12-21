@@ -117,6 +117,13 @@ fun EscudoScreen(
     onScanApps: () -> Unit = {},
     onExpectedHashChanged: (String) -> Unit = {},
     onVerifyFile: (android.net.Uri) -> Unit = {},
+    onImportSignatures: (android.net.Uri) -> Unit = {},
+    onQrPayloadChanged: (String) -> Unit = {},
+    onEvaluateQr: () -> Unit = {},
+    onQrScanned: (String) -> Unit = {},
+    onFirewallQueryChanged: (String) -> Unit = {},
+    onLoadFirewallApps: () -> Unit = {},
+    onToggleAppInternet: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -224,6 +231,27 @@ fun EscudoScreen(
             AppAuditorCard(
                 apps = uiState.auditedApps,
                 onScan = onScanApps
+            )
+            SignatureImportCard(
+                signatureCount = uiState.signatureCount,
+                onImport = onImportSignatures
+            )
+            NotificationShieldCard()
+            SafeQrScannerCard(
+                payload = uiState.qrPayload,
+                result = uiState.qrResult,
+                onPayloadChanged = onQrPayloadChanged,
+                onEvaluate = onEvaluateQr,
+                onScanned = onQrScanned
+            )
+            PerAppFirewallCard(
+                apps = uiState.firewallApps,
+                blocked = uiState.blockedPackages,
+                query = uiState.firewallQuery,
+                firewallActive = uiState.firewallStatus == FirewallStatus.ACTIVE,
+                onQueryChanged = onFirewallQueryChanged,
+                onRefresh = onLoadFirewallApps,
+                onToggle = onToggleAppInternet
             )
             FileIntegrityCard(
                 expectedHash = uiState.expectedHashInput,

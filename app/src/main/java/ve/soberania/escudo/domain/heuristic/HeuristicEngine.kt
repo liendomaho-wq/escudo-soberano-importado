@@ -688,6 +688,26 @@ class HeuristicEngine {
                 )
             ),
             SpanishSmishingRule(
+                title = "Suplantación de CICPC o pedido del código de WhatsApp",
+                severity = RiskLevel.CRITICO,
+                points = 40,
+                explanation = "Imita al CICPC o a un soporte oficial para que dictes o reenvíes el código de WhatsApp. Esa combinación es un robo de cuenta clásico.",
+                regex = Regex(
+                    """\b((?:cicpc).{0,48}(?:c[oó]digo|whatsapp|otp|verific)|(?:c[oó]digo|otp).{0,32}(?:cicpc)|whatsapp.{0,40}(?:cicpc|funcionario|investigaci[oó]n))\b""",
+                    RegexOption.IGNORE_CASE
+                )
+            ),
+            SpanishSmishingRule(
+                title = "Sorteo falso de Farmatodo, Mercantil u otra marca local",
+                severity = RiskLevel.CRITICO,
+                points = 35,
+                explanation = "Usa un sorteo o premio falso de Farmatodo, Mercantil u otra marca conocida para que abras un enlace o entregues datos.",
+                regex = Regex(
+                    """\b((?:farmatodo|mercantil|banesco|bdv|banco de venezuela).{0,40}(?:sorteo|premio|ganaste|rifa)|(?:sorteo|premio|rifa).{0,40}(?:farmatodo|mercantil|banesco))\b""",
+                    RegexOption.IGNORE_CASE
+                )
+            ),
+            SpanishSmishingRule(
                 title = "Pedido de dictar o compartir código SMS / WhatsApp",
                 severity = RiskLevel.CRITICO,
                 points = 40,

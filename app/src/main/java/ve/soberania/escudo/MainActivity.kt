@@ -109,7 +109,11 @@ class MainActivity : FragmentActivity() {
                 lockVault = { bovedaViewModel.lockVault() }
             ),
             installedAppAuditor = appContainer.installedAppAuditor,
-            appContext = applicationContext
+            appContext = applicationContext,
+            malwareSignatureStore = appContainer.malwareSignatureStore,
+            perAppFirewallStore = appContainer.perAppFirewallStore,
+            heuristicEngine = appContainer.heuristicEngine,
+            blocklistIndex = appContainer.blocklistIndex
         )
     }
 
@@ -421,7 +425,14 @@ fun EscudoSoberanoShell(
                             onToggleCategory = escudoViewModel::toggleBlocklistCategory,
                             onScanApps = escudoViewModel::scanInstalledApps,
                             onExpectedHashChanged = escudoViewModel::onExpectedHashChanged,
-                            onVerifyFile = escudoViewModel::verifyFileIntegrity
+                            onVerifyFile = escudoViewModel::verifyFileIntegrity,
+                            onImportSignatures = escudoViewModel::importMalwareSignatures,
+                            onQrPayloadChanged = escudoViewModel::onQrPayloadChanged,
+                            onEvaluateQr = { escudoViewModel.evaluateQrPayload() },
+                            onQrScanned = escudoViewModel::evaluateQrPayload,
+                            onFirewallQueryChanged = escudoViewModel::onFirewallQueryChanged,
+                            onLoadFirewallApps = escudoViewModel::loadFirewallApps,
+                            onToggleAppInternet = escudoViewModel::setAppInternetBlocked
                         )
                     }
                     composable<AnalizadorRoute> {

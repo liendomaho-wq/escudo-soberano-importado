@@ -63,6 +63,9 @@ class VpnFirewallService : VpnService() {
     @Volatile
     private var profileObserverJob: Job? = null
 
+    @Volatile
+    private var killSwitchActive: Boolean = false
+
     override fun onCreate() {
         super.onCreate()
         ensureNotificationChannel()
@@ -77,6 +80,7 @@ class VpnFirewallService : VpnService() {
         }
 
         val shouldStart = action == ACTION_START_FIREWALL ||
+            action == ACTION_RELOAD_FIREWALL ||
             action == SERVICE_INTERFACE ||
             action.isNullOrBlank() ||
             FirewallRuntimeStore.isProtectionEnabled(this)
@@ -138,13 +142,32 @@ class VpnFirewallService : VpnService() {
     private fun startTunnelAndPacketLoop() {
         closeTunnelResources()
 
+        val blockedApps = (applicationContext as EscudoSoberanoApp)
+            .container.perAppFirewallStore.blockedPackages()
+            .filter { packageName ->
+                runCatching { packageManager.getApplicationInfo(packageName, 0) }.isSuccess
+            }
+
         val builder = Builder()
             .setSession(getString(R.string.app_name))
             .setMtu(VPN_MTU)
             .addAddress(VPN_TUN_ADDRESS, 32)
-            .addRoute(VPN_DNS_ROUTE, 32)
-            .addDnsServer(VPN_DNS_ROUTE)
             .setBlocking(true)
+
+        val allowedBlockedApps = blockedApps.filter { packageName ->
+            runCatching { builder.addAllowedApplication(packageName) }.isSuccess
+        }
+        // addAllowedApplication no se puede deshacer: si ninguna app bloqueada
+        // pudo entrar al túnel, no activamos el corte para no dejar el VPN a medias.
+        killSwitchActive = allowedBlockedApps.isNotEmpty()
+        if (killSwitchActive) {
+            // Solo las apps bloqueadas entran al túnel; su tráfico se descarta.
+            // El resto de apps queda fuera del VPN y sigue con Internet normal.
+            builder.addRoute("0.0.0.0", 0)
+        } else {
+            builder.addRoute(VPN_DNS_ROUTE, 32)
+                .addDnsServer(VPN_DNS_ROUTE)
+        }
 
         val established = runCatching { builder.establish() }.getOrNull()
         if (established == null) {
@@ -172,6 +195,11 @@ class VpnFirewallService : VpnService() {
                 val bytesRead = inputStream.read(buffer)
                 if (bytesRead < 0) break
                 if (bytesRead == 0) continue
+
+                if (killSwitchActive) {
+                    // Descarta todo el tráfico de las apps en el cortafuegos por app.
+                    continue
+                }
 
                 val query = DnsPacketParser.parseIpv4UdpDns(buffer, bytesRead) ?: continue
 
@@ -381,6 +409,7 @@ class VpnFirewallService : VpnService() {
     companion object {
         const val ACTION_START_FIREWALL = "ve.soberania.escudo.action.START_FIREWALL"
         const val ACTION_STOP_FIREWALL = "ve.soberania.escudo.action.STOP_FIREWALL"
+        const val ACTION_RELOAD_FIREWALL = "ve.soberania.escudo.action.RELOAD_FIREWALL"
         const val EXTRA_UPSTREAM_DNS = "ve.soberania.escudo.extra.UPSTREAM_DNS"
 
         const val VPN_TUN_ADDRESS = "10.0.0.2"

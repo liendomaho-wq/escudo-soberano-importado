@@ -138,7 +138,7 @@ fun AppAuditorCard(
     val context = LocalContext.current
     TacticalSectionCard(title = "AUDITOR DE APPS Y SPYWARE") {
         Text(
-            text = "Revisa apps instaladas en busca de combinaciones típicas de troyanos bancarios, robo de OTP y stalkerware.",
+            text = "Escáner antimalware 100 % offline: apps fantasma sin icono, firmas SHA-256 locales y combinaciones de troyanos bancarios, OTP y stalkerware.",
             style = MaterialTheme.typography.bodyMedium
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -166,15 +166,27 @@ fun AppAuditorCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", app.packageName, null)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", app.packageName, null)
+                                }
+                                context.startActivity(intent)
                             }
-                            context.startActivity(intent)
+                        ) {
+                            Text("Ver permisos")
                         }
-                    ) {
-                        Text("Abrir ajustes de la app")
+                        Button(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_DELETE).apply {
+                                    data = Uri.fromParts("package", app.packageName, null)
+                                }
+                                context.startActivity(intent)
+                            }
+                        ) {
+                            Text("Desinstalar")
+                        }
                     }
                 }
             }
