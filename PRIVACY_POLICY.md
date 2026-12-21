@@ -1,13 +1,16 @@
-# Política de privacidad — Escudo Soberano v1.1.0
+# Política de privacidad — Escudo Soberano v1.2.0
 
-Escudo Soberano funciona **en tu teléfono**. No crea cuentas, no pide correo y no envía tus datos a servidores de la aplicación.
+Escudo Soberano funciona en tu teléfono. No crea cuentas, no pide correo y no envía tus datos a servidores de la aplicación.
 
 ## Qué se queda en el dispositivo
 
-- Lista de sitios bloqueados y sitios de confianza
-- Registro local de consultas DNS (dominio, hora, acción)
-- Historial local del revisor de mensajes
-- Contenido de la bóveda, cifrado con AES-256-GCM
+- Listas de bloqueo y categorías activas
+- Registro local de consultas DNS
+- Resultado local del revisor de mensajes
+- Auditoría local de apps instaladas
+- Índice de seguridad calculado en el teléfono
+- Contenido de la bóveda, cifrado
+- Hashes SHA-256 de archivos que tú eliges verificar
 
 ## Qué no hacemos
 
@@ -16,22 +19,14 @@ Escudo Soberano funciona **en tu teléfono**. No crea cuentas, no pide correo y 
 - No usamos APIs de inteligencia artificial en la nube
 - No vendemos ni compartimos datos personales
 
-## Red
+## Permisos
 
-La app declara el permiso de Internet **solo** para reenviar las consultas DNS permitidas al servidor DNS que tú eliges (por ejemplo Quad9, Cloudflare o AdGuard). Esas consultas salen de tu teléfono hacia ese resolutor, igual que ocurriría sin el filtro. Escudo Soberano no opera un servidor propio.
+- VPN e Internet: filtro DNS local y reenvío de consultas permitidas
+- Consulta de paquetes: auditor de apps instaladas
+- Estado de Wi-Fi y red: índice de seguridad
+- Arranque y mosaico rápido: reactivar o alternar la protección
+- Biometría: abrir la bóveda
 
 ## Bóveda y respaldos
 
-Los secretos se cifran con la clave del teléfono, protegida por huella o PIN. Si exportas un respaldo, el archivo se cifra con la contraseña que tú eliges. Guárdalo fuera del teléfono. Si olvidas esa contraseña, el respaldo no se puede recuperar.
-
-## Permisos
-
-- VPN: para filtrar DNS en el dispositivo
-- Internet: para reenviar consultas permitidas
-- Notificaciones: para mostrar que la protección está activa
-- Arranque: para reactivar la protección si la dejaste encendida
-- Biometría: para abrir la bóveda
-
-## Contacto
-
-Esta política describe el comportamiento de la versión 1.1.0. Si una versión futura cambiara el tratamiento de datos, se actualizará este documento.
+Los secretos se cifran con la clave del teléfono. El respaldo se cifra con la contraseña que tú eliges. Sin esa contraseña no hay recuperación.

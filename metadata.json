@@ -1,7 +1,7 @@
 {
   "name": "Escudo Soberano",
-  "version": "1.1.0",
-  "description": "Ciberdefensa Android 100% offline: filtro DNS local, revisor de estafas en español y bóveda cifrada.",
+  "version": "1.2.0",
+  "description": "Ciberdefensa Android 100% offline: DNS, antiestafas, auditor de apps, índice de seguridad y bóveda cifrada.",
   "offline": true,
   "telemetry": false
 }

@@ -1,48 +1,29 @@
-# Guía rápida — Escudo Soberano
+# Guía rápida — Escudo Soberano v1.2.0
 
-## 1. Activa la protección
+## 1. Mira la guía de inicio
 
-1. Abre Escudo Soberano.
-2. Toca **Activar protección**.
-3. Acepta el aviso de VPN de Android. Es un filtro local, no un VPN comercial.
+Al abrir la app por primera vez verás una guía animada. Puedes saltarla o repetirla después en **Perfil → Ver guía de inicio**.
 
-Desde el primer uso, el perfil Cotidiano ya bloquea anuncios, rastreadores, malware y phishing conocidos.
+## 2. Activa la protección
 
-## 2. Revisa un mensaje sospechoso
+Toca **Activar protección** y acepta el aviso de VPN de Android. También puedes encenderla desde el mosaico de Ajustes rápidos.
 
-1. Entra en **Analizador**.
-2. Pega el SMS, el WhatsApp o el enlace.
-3. Toca **Analizar**.
+## 3. Revisa el índice de seguridad
 
-Desconfía si te piden actualizar datos, dictar un código SMS/WhatsApp o entrar a un enlace de banco que no sea el sitio oficial.
+En Escudo verás un número de 0 a 100. Si baja, sigue el consejo: Wi-Fi abierta, DNS privado, depuración USB o pantalla sin bloqueo.
 
-## 3. Guarda algo en la bóveda
+## 4. Revisa un mensaje sospechoso
 
-1. Entra en **Bóveda** y desbloquea con huella o PIN.
-2. Crea una credencial o importa un documento (máximo 512 KB).
-3. Usa **Generar contraseña fuerte** si lo necesitas.
-4. Exporta un **respaldo cifrado** y guarda la contraseña en un lugar seguro.
+Pega el SMS o WhatsApp en Analizador, o compártelo con la app.
 
-Al salir de la app, la bóveda se bloquea y se borran los archivos temporales.
+## 5. Escanea tus apps
 
-## 4. Si un sitio no carga
+En Escudo, toca **Escanear apps instaladas**. Si una app sale marcada, abre sus ajustes para quitar permisos o desinstalarla.
 
-- Comprueba que tengas datos o Wi-Fi.
-- Si Android tiene **DNS privado** activado, desactívalo: Ajustes → Red e Internet → DNS privado → Desactivado.
-- En Chrome, desactiva **Usar DNS seguro** si quieres que el filtro local vea las consultas.
+## 6. Bóveda, respaldo y pánico
 
-## 5. Si la protección se apaga sola
+Guarda claves y documentos. Exporta un respaldo cifrado. Si sospechas un ataque, usa **Activar modo pánico**.
 
-En Xiaomi, Samsung, Tecno y Motorola:
+## 7. Comprueba un APK
 
-1. Ajustes → Aplicaciones → Escudo Soberano → Batería.
-2. Elige **Sin restricciones** o **No optimizar**.
-3. En Xiaomi, activa también el **inicio automático**.
-
-También puedes activar **VPN siempre activa** en los ajustes de VPN de Android.
-
-## 6. Perfiles
-
-- **Cotidiano**: bloquea la lista de amenazas y deja pasar el resto.
-- **Tránsito / Red pública**: más estricto en Wi-Fi abierta.
-- **Aislamiento total**: solo abre los sitios de tu lista de confianza.
+En Escudo, elige el archivo y, si tienes el hash oficial, pégalo para comparar el SHA-256.

@@ -7,7 +7,10 @@ import ve.soberania.escudo.data.local.OnboardingPreferences
 import ve.soberania.escudo.data.repository.EncryptedVaultRepository
 import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.data.repository.OfflinePostureRepository
+import ve.soberania.escudo.domain.blocklist.BlocklistIndex
 import ve.soberania.escudo.domain.blocklist.DefaultBlocklistSeeder
+import ve.soberania.escudo.security.DevicePostureProbe
+import ve.soberania.escudo.security.InstalledAppAuditor
 import ve.soberania.escudo.domain.context.ContextManager
 import ve.soberania.escudo.domain.heuristic.HeuristicEngine
 import ve.soberania.escudo.security.DnsBypassDetector
@@ -42,11 +45,22 @@ class AppContainer(context: Context) {
             .build()
     }
 
+    val blocklistIndex: BlocklistIndex by lazy { BlocklistIndex() }
+
     val defaultBlocklistSeeder: DefaultBlocklistSeeder by lazy {
         DefaultBlocklistSeeder(
             context = appContext,
-            blockedDomainDao = database.blockedDomainDao()
+            blockedDomainDao = database.blockedDomainDao(),
+            index = blocklistIndex
         )
+    }
+
+    val installedAppAuditor: InstalledAppAuditor by lazy {
+        InstalledAppAuditor(appContext)
+    }
+
+    val devicePostureProbe: DevicePostureProbe by lazy {
+        DevicePostureProbe(appContext)
     }
 
     val dnsBypassDetector: DnsBypassDetector by lazy {
@@ -61,7 +75,8 @@ class AppContainer(context: Context) {
         ContextManager(
             context = appContext,
             blockedDomainDao = database.blockedDomainDao(),
-            whitelistDao = database.whitelistDao()
+            whitelistDao = database.whitelistDao(),
+            blocklistIndex = blocklistIndex
         )
     }
 
@@ -81,7 +96,8 @@ class AppContainer(context: Context) {
         OfflineFirewallRepository(
             context = appContext,
             blockedDomainDao = database.blockedDomainDao(),
-            dnsLogDao = database.dnsLogDao()
+            dnsLogDao = database.dnsLogDao(),
+            defaultBlocklistSeeder = defaultBlocklistSeeder
         )
     }
 

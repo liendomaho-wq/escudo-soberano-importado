@@ -111,6 +111,12 @@ fun EscudoScreen(
     onClearLogs: () -> Unit,
     onVpnPermissionDenied: () -> Unit,
     onDismissBanner: () -> Unit,
+    onRefreshSecurityIndex: () -> Unit = {},
+    onActivatePanic: () -> Unit = {},
+    onToggleCategory: (ve.soberania.escudo.domain.blocklist.BlocklistCategory, Boolean) -> Unit = { _, _ -> },
+    onScanApps: () -> Unit = {},
+    onExpectedHashChanged: (String) -> Unit = {},
+    onVerifyFile: (android.net.Uri) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -205,6 +211,27 @@ fun EscudoScreen(
             modifier = Modifier.widthIn(max = 600.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            SecurityIndexCard(
+                result = uiState.securityIndex,
+                onRefresh = onRefreshSecurityIndex
+            )
+            PanicModeCard(onPanic = onActivatePanic)
+            BlocklistCategoryCard(
+                enabled = uiState.categoryEnabled,
+                counts = uiState.categoryCounts,
+                onToggle = onToggleCategory
+            )
+            AppAuditorCard(
+                apps = uiState.auditedApps,
+                onScan = onScanApps
+            )
+            FileIntegrityCard(
+                expectedHash = uiState.expectedHashInput,
+                result = uiState.integrityResult,
+                onExpectedHashChanged = onExpectedHashChanged,
+                onFilePicked = onVerifyFile
+            )
+
             TacticalScreenHeader(
                 moduleTitle = stringResource(R.string.escudo_title),
                 moduleSubtitle = stringResource(R.string.escudo_subtitle),

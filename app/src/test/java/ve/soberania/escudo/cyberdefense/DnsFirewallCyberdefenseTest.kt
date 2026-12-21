@@ -98,15 +98,19 @@ class DnsFirewallCyberdefenseTest {
             .allowMainThreadQueries()
             .build()
         try {
-            val seeder = DefaultBlocklistSeeder(context, db.blockedDomainDao())
+            val seeder = DefaultBlocklistSeeder(
+                context,
+                db.blockedDomainDao(),
+                ve.soberania.escudo.domain.blocklist.BlocklistIndex()
+            )
             val bundled = seeder.loadBundledDomains()
-            assertTrue("La lista predeterminada debe incluir rastreadores reales", bundled.size >= 80)
+            assertTrue("La lista predeterminada debe incluir 2000+ dominios", bundled.size >= 2000)
             assertTrue(bundled.contains("doubleclick.net"))
             assertTrue(bundled.contains("google-analytics.com"))
             assertTrue(bundled.contains("coinhive.com"))
 
             val inserted = seeder.seedIfNeeded()
-            assertTrue(inserted >= 80)
+            assertTrue(inserted >= 2000)
             assertTrue(db.blockedDomainDao().isDomainBlocked("doubleclick.net"))
             assertEquals(0, seeder.seedIfNeeded())
 

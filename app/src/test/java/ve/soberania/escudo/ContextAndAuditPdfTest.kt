@@ -768,7 +768,12 @@ class ContextAndAuditPdfTest {
                 advanceUntilIdle()
                 val afterComplete = vm.uiState.first { !it.showOnboarding }
                 assertFalse(afterComplete.showOnboarding)
-                assertTrue(onboardingPrefs.isOnboardingCompleted.first { it })
+                val persisted = kotlinx.coroutines.runBlocking {
+                    kotlinx.coroutines.withTimeout(15_000) {
+                        onboardingPrefs.isOnboardingCompleted.first { it }
+                    }
+                }
+                assertTrue(persisted)
 
                 vm.reopenOnboarding()
                 val reopened = vm.uiState.first { it.showOnboarding }

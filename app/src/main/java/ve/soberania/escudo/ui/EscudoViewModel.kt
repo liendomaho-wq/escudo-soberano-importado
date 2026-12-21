@@ -1,5 +1,6 @@
 package ve.soberania.escudo.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -14,8 +15,17 @@ import kotlinx.coroutines.launch
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.model.FirewallStatus
 import ve.soberania.escudo.domain.repository.FirewallRepository
+import ve.soberania.escudo.domain.audit.AppRiskScore
+import ve.soberania.escudo.domain.blocklist.BlocklistCategory
+import ve.soberania.escudo.domain.blocklist.DefaultBlocklistSeeder
+import ve.soberania.escudo.domain.integrity.FileIntegrityResult
+import ve.soberania.escudo.domain.integrity.FileIntegrityVerifier
+import ve.soberania.escudo.domain.panic.PanicModeController
+import ve.soberania.escudo.domain.posture.SecurityIndexResult
+import ve.soberania.escudo.security.DevicePostureProbe
 import ve.soberania.escudo.security.DnsBypassAssessment
 import ve.soberania.escudo.security.DnsBypassDetector
+import ve.soberania.escudo.security.InstalledAppAuditor
 
 data class EscudoUiState(
     val firewallStatus: FirewallStatus = FirewallStatus.STANDBY,
@@ -33,7 +43,13 @@ data class EscudoUiState(
     val isBusy: Boolean = false,
     val statusBanner: String? = null,
     val dnsBypass: DnsBypassAssessment? = null,
-    val batteryOptimizationIgnored: Boolean = true
+    val batteryOptimizationIgnored: Boolean = true,
+    val securityIndex: SecurityIndexResult? = null,
+    val categoryEnabled: Map<BlocklistCategory, Boolean> = emptyMap(),
+    val categoryCounts: Map<BlocklistCategory, Int> = emptyMap(),
+    val auditedApps: List<AppRiskScore> = emptyList(),
+    val integrityResult: FileIntegrityResult? = null,
+    val expectedHashInput: String = ""
 )
 
 private data class EscudoFormState(
@@ -45,7 +61,13 @@ private data class EscudoFormState(
     val isBusy: Boolean = false,
     val statusBanner: String? = null,
     val dnsBypass: DnsBypassAssessment? = null,
-    val batteryOptimizationIgnored: Boolean = true
+    val batteryOptimizationIgnored: Boolean = true,
+    val securityIndex: SecurityIndexResult? = null,
+    val categoryEnabled: Map<BlocklistCategory, Boolean> = emptyMap(),
+    val categoryCounts: Map<BlocklistCategory, Int> = emptyMap(),
+    val auditedApps: List<AppRiskScore> = emptyList(),
+    val integrityResult: FileIntegrityResult? = null,
+    val expectedHashInput: String = ""
 )
 
 private data class EscudoTelemetrySnapshot(
@@ -59,7 +81,12 @@ private data class EscudoTelemetrySnapshot(
 class EscudoViewModel(
     private val firewallRepository: FirewallRepository,
     private val dnsBypassDetector: DnsBypassDetector? = null,
-    private val batteryOptimizationChecker: (() -> Boolean)? = null
+    private val batteryOptimizationChecker: (() -> Boolean)? = null,
+    private val blocklistSeeder: DefaultBlocklistSeeder? = null,
+    private val devicePostureProbe: DevicePostureProbe? = null,
+    private val panicModeController: PanicModeController? = null,
+    private val installedAppAuditor: InstalledAppAuditor? = null,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val formState = MutableStateFlow(
@@ -104,7 +131,13 @@ class EscudoViewModel(
             isBusy = form.isBusy,
             statusBanner = form.statusBanner,
             dnsBypass = form.dnsBypass,
-            batteryOptimizationIgnored = form.batteryOptimizationIgnored
+            batteryOptimizationIgnored = form.batteryOptimizationIgnored,
+            securityIndex = form.securityIndex,
+            categoryEnabled = form.categoryEnabled,
+            categoryCounts = form.categoryCounts,
+            auditedApps = form.auditedApps,
+            integrityResult = form.integrityResult,
+            expectedHashInput = form.expectedHashInput
         )
     }.stateIn(
         scope = viewModelScope,
@@ -248,18 +281,102 @@ class EscudoViewModel(
     fun refreshProtectionAdvisories() {
         val assessment = dnsBypassDetector?.assess()
         val ignoringBattery = batteryOptimizationChecker?.invoke() ?: true
+        val enabled = BlocklistCategory.entries.associateWith { category ->
+            blocklistSeeder?.isCategoryEnabled(category) ?: true
+        }
+        val counts = BlocklistCategory.entries.associateWith { category ->
+            blocklistSeeder?.loadAssetDomains(category.assetName)?.size ?: 0
+        }
+        val blocklistOn = enabled.values.any { it }
+        val index = devicePostureProbe?.computeIndex(
+            defaultBlocklistEnabled = blocklistOn,
+            biometricOrCredentialReady = true
+        )
         formState.update {
             it.copy(
                 dnsBypass = assessment,
-                batteryOptimizationIgnored = ignoringBattery
+                batteryOptimizationIgnored = ignoringBattery,
+                securityIndex = index,
+                categoryEnabled = enabled,
+                categoryCounts = counts
             )
+        }
+    }
+
+    fun toggleBlocklistCategory(category: BlocklistCategory, enabled: Boolean) {
+        blocklistSeeder?.setCategoryEnabled(category, enabled)
+        refreshProtectionAdvisories()
+    }
+
+    fun activatePanicMode() {
+        val controller = panicModeController ?: return
+        viewModelScope.launch {
+            controller.activate()
+            formState.update {
+                it.copy(statusBanner = "Modo pánico activo: Aislamiento Total y bóveda bloqueada.")
+            }
+            refreshProtectionAdvisories()
+        }
+    }
+
+    fun scanInstalledApps() {
+        viewModelScope.launch {
+            formState.update { it.copy(isBusy = true) }
+            val results = installedAppAuditor?.scanUserApps().orEmpty()
+                .filter { it.score > 0 }
+            formState.update {
+                it.copy(
+                    isBusy = false,
+                    auditedApps = results,
+                    statusBanner = if (results.isEmpty()) {
+                        "No se encontraron apps de usuario con combinaciones peligrosas."
+                    } else {
+                        "Auditoría lista: ${results.size} apps requieren revisión."
+                    }
+                )
+            }
+        }
+    }
+
+    fun onExpectedHashChanged(value: String) {
+        formState.update { it.copy(expectedHashInput = value) }
+    }
+
+    fun verifyFileIntegrity(uri: Uri) {
+        val context = appContext ?: return
+        viewModelScope.launch {
+            formState.update { it.copy(isBusy = true) }
+            val result = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val hash = FileIntegrityVerifier.sha256Hex(stream)
+                    val expected = formState.value.expectedHashInput.trim().lowercase().replace(" ", "")
+                    FileIntegrityResult(
+                        sha256Hex = hash,
+                        expectedHex = expected.ifBlank { null },
+                        matchesExpected = if (expected.isBlank()) null else hash == expected
+                    )
+                } ?: throw IllegalStateException("No se pudo abrir el archivo.")
+            }
+            formState.update {
+                it.copy(
+                    isBusy = false,
+                    integrityResult = result.getOrNull(),
+                    statusBanner = result.exceptionOrNull()?.message
+                        ?: "SHA-256 calculado en el teléfono."
+                )
+            }
         }
     }
 
     class Factory(
         private val firewallRepository: FirewallRepository,
         private val dnsBypassDetector: DnsBypassDetector? = null,
-        private val batteryOptimizationChecker: (() -> Boolean)? = null
+        private val batteryOptimizationChecker: (() -> Boolean)? = null,
+        private val blocklistSeeder: DefaultBlocklistSeeder? = null,
+        private val devicePostureProbe: DevicePostureProbe? = null,
+        private val panicModeController: PanicModeController? = null,
+        private val installedAppAuditor: InstalledAppAuditor? = null,
+        private val appContext: Context? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -267,7 +384,12 @@ class EscudoViewModel(
                 return EscudoViewModel(
                     firewallRepository = firewallRepository,
                     dnsBypassDetector = dnsBypassDetector,
-                    batteryOptimizationChecker = batteryOptimizationChecker
+                    batteryOptimizationChecker = batteryOptimizationChecker,
+                    blocklistSeeder = blocklistSeeder,
+                    devicePostureProbe = devicePostureProbe,
+                    panicModeController = panicModeController,
+                    installedAppAuditor = installedAppAuditor,
+                    appContext = appContext
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

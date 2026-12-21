@@ -27,6 +27,7 @@ import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.data.local.WhitelistDao
 import ve.soberania.escudo.data.local.WhitelistEntity
 import ve.soberania.escudo.domain.HostsListParser
+import ve.soberania.escudo.domain.blocklist.BlocklistIndex
 import ve.soberania.escudo.domain.model.SecurityProfile
 import ve.soberania.escudo.service.dns.DnsPacketParser
 
@@ -49,7 +50,8 @@ class ContextManager(
     private val blockedDomainDao: BlockedDomainDao,
     private val whitelistDao: WhitelistDao,
     private val dataStore: DataStore<Preferences> = context.applicationContext.contextProfileDataStore,
-    autoLoadFromStore: Boolean = true
+    autoLoadFromStore: Boolean = true,
+    private val blocklistIndex: BlocklistIndex? = null
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -139,10 +141,12 @@ class ContextManager(
 
         val currentProfile = state.profile
         val candidates = DnsPacketParser.extractDomainCandidates(domain)
-        val isBlacklisted = if (candidates.isNotEmpty()) {
-            runCatching { blockedDomainDao.isAnyDomainBlocked(candidates) }.getOrDefault(false)
-        } else {
+        val isBlacklisted = if (candidates.isEmpty()) {
             false
+        } else if (blocklistIndex != null) {
+            blocklistIndex.isAnyBlocked(candidates)
+        } else {
+            runCatching { blockedDomainDao.isAnyDomainBlocked(candidates) }.getOrDefault(false)
         }
         val isWhitelisted = if (candidates.isNotEmpty()) {
             runCatching { whitelistDao.isAnyDomainWhitelisted(candidates) }.getOrDefault(false)

@@ -28,12 +28,16 @@ import java.nio.charset.StandardCharsets
 class OfflineFirewallRepository(
     context: Context,
     private val blockedDomainDao: BlockedDomainDao,
-    private val dnsLogDao: DnsLogDao
+    private val dnsLogDao: DnsLogDao,
+    private val defaultBlocklistSeeder: DefaultBlocklistSeeder = DefaultBlocklistSeeder(
+        context = context,
+        blockedDomainDao = blockedDomainDao,
+        index = ve.soberania.escudo.domain.blocklist.BlocklistIndex()
+    )
 ) : FirewallRepository {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val defaultBlocklistSeeder = DefaultBlocklistSeeder(appContext, blockedDomainDao)
 
     suspend fun ensureDefaultBlocklistLoaded(): Int = defaultBlocklistSeeder.seedIfNeeded()
 
@@ -94,6 +98,7 @@ class OfflineFirewallRepository(
                 )
             )
         }
+        defaultBlocklistSeeder.refreshCustomIndex()
         return Result.success(normalized)
     }
 
@@ -129,6 +134,7 @@ class OfflineFirewallRepository(
                 batch.clear()
             }
 
+            defaultBlocklistSeeder.refreshCustomIndex()
             importedCount
         }
     }
@@ -160,6 +166,7 @@ class OfflineFirewallRepository(
     override suspend fun clearBlocklist() {
         withContext(Dispatchers.IO) {
             blockedDomainDao.clearAll()
+            defaultBlocklistSeeder.refreshCustomIndex()
         }
     }
 

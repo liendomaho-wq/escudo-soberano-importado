@@ -101,7 +101,15 @@ class MainActivity : FragmentActivity() {
             batteryOptimizationChecker = {
                 val pm = getSystemService(PowerManager::class.java)
                 pm?.isIgnoringBatteryOptimizations(packageName) ?: true
-            }
+            },
+            blocklistSeeder = appContainer.defaultBlocklistSeeder,
+            devicePostureProbe = appContainer.devicePostureProbe,
+            panicModeController = ve.soberania.escudo.domain.panic.PanicModeController(
+                contextManager = appContainer.contextManager,
+                lockVault = { bovedaViewModel.lockVault() }
+            ),
+            installedAppAuditor = appContainer.installedAppAuditor,
+            appContext = applicationContext
         )
     }
 
@@ -407,7 +415,13 @@ fun EscudoSoberanoShell(
                             onToggleShowAllLogs = escudoViewModel::setShowAllLogs,
                             onClearLogs = escudoViewModel::clearLogs,
                             onVpnPermissionDenied = escudoViewModel::onVpnPermissionDenied,
-                            onDismissBanner = escudoViewModel::dismissStatusBanner
+                            onDismissBanner = escudoViewModel::dismissStatusBanner,
+                            onRefreshSecurityIndex = escudoViewModel::refreshProtectionAdvisories,
+                            onActivatePanic = escudoViewModel::activatePanicMode,
+                            onToggleCategory = escudoViewModel::toggleBlocklistCategory,
+                            onScanApps = escudoViewModel::scanInstalledApps,
+                            onExpectedHashChanged = escudoViewModel::onExpectedHashChanged,
+                            onVerifyFile = escudoViewModel::verifyFileIntegrity
                         )
                     }
                     composable<AnalizadorRoute> {
@@ -477,7 +491,8 @@ fun EscudoSoberanoShell(
                             onRequestClearLogs = auditoriaViewModel::requestClearLogs,
                             onConfirmClearLogs = auditoriaViewModel::confirmClearLogs,
                             onDismissClearLogsConfirmation = auditoriaViewModel::dismissClearLogsConfirmation,
-                            onDismissMessages = auditoriaViewModel::dismissMessages
+                            onDismissMessages = auditoriaViewModel::dismissMessages,
+                            onReplayStartGuide = onOpenHelpOnboarding
                         )
                     }
                 }
