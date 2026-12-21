@@ -69,31 +69,41 @@ class VpnFirewallService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return when (intent?.action) {
-            ACTION_STOP_FIREWALL -> {
-                stopFirewallInternal()
-                START_NOT_STICKY
-            }
-            ACTION_START_FIREWALL -> {
-                val extraDns = intent.getStringExtra(EXTRA_UPSTREAM_DNS)
-                if (!extraDns.isNullOrBlank() && HostsListParser.isValidIpv4Address(extraDns)) {
-                    activeUpstreamDns.set(extraDns.trim())
-                }
-                val contextManager = (applicationContext as EscudoSoberanoApp).container.contextManager
-                // Espera breve para confirmar el perfil real guardado en disco antes de abrir el túnel;
-                // si aún estuviera cargando, evaluateDnsQuery aplica fail-closed (Aislamiento Total).
-                runBlocking(Dispatchers.IO) {
-                    withTimeoutOrNull(PROFILE_LOAD_WAIT_MS) {
-                        contextManager.awaitLoadedProfile()
-                    }
-                }
-                startForegroundWithStatus()
-                observeActiveProfileUpdates()
-                startTunnelAndPacketLoop()
-                START_STICKY
-            }
-            else -> START_NOT_STICKY
+        val action = intent?.action
+        if (action == ACTION_STOP_FIREWALL) {
+            FirewallRuntimeStore.setProtectionEnabled(this, false)
+            stopFirewallInternal()
+            return START_NOT_STICKY
         }
+
+        val shouldStart = action == ACTION_START_FIREWALL ||
+            action == SERVICE_INTERFACE ||
+            action.isNullOrBlank() ||
+            FirewallRuntimeStore.isProtectionEnabled(this)
+
+        if (!shouldStart) {
+            return START_NOT_STICKY
+        }
+
+        val extraDns = intent?.getStringExtra(EXTRA_UPSTREAM_DNS)
+        if (!extraDns.isNullOrBlank() && HostsListParser.isValidIpv4Address(extraDns)) {
+            activeUpstreamDns.set(extraDns.trim())
+        }
+        FirewallRuntimeStore.setProtectionEnabled(this, true)
+        val app = applicationContext as EscudoSoberanoApp
+        val contextManager = app.container.contextManager
+        // Espera breve para confirmar el perfil real guardado en disco antes de abrir el túnel;
+        // si aún estuviera cargando, evaluateDnsQuery aplica bloqueo preventivo (Aislamiento Total).
+        runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(PROFILE_LOAD_WAIT_MS) {
+                contextManager.awaitLoadedProfile()
+            }
+            runCatching { app.container.defaultBlocklistSeeder.seedIfNeeded() }
+        }
+        startForegroundWithStatus()
+        observeActiveProfileUpdates()
+        startTunnelAndPacketLoop()
+        return START_STICKY
     }
 
     override fun onRevoke() {
@@ -212,6 +222,8 @@ class VpnFirewallService : VpnService() {
                 decision = decision
             )
         } else {
+            val servFailPacket = DnsPacketParser.buildServFailResponse(query)
+            writePacketSafely(outputStream, servFailPacket)
             recordDnsLog(
                 logDao = logDao,
                 query = query,

@@ -2,6 +2,7 @@ package ve.soberania.escudo
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -94,7 +95,14 @@ class MainActivity : FragmentActivity() {
 
     private val escudoViewModel: EscudoViewModel by viewModels {
         val appContainer = (application as EscudoSoberanoApp).container
-        EscudoViewModel.Factory(appContainer.firewallRepository)
+        EscudoViewModel.Factory(
+            firewallRepository = appContainer.firewallRepository,
+            dnsBypassDetector = appContainer.dnsBypassDetector,
+            batteryOptimizationChecker = {
+                val pm = getSystemService(PowerManager::class.java)
+                pm?.isIgnoringBatteryOptimizations(packageName) ?: true
+            }
+        )
     }
 
     private val analizadorViewModel: AnalizadorViewModel by viewModels {
@@ -190,6 +198,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         mainViewModel.refreshHardwarePosture()
+        escudoViewModel.refreshProtectionAdvisories()
     }
 
     override fun onPause() {
@@ -419,14 +428,29 @@ fun EscudoSoberanoShell(
                             onBiometricAuthError = bovedaViewModel::onBiometricAuthError,
                             onLockNow = bovedaViewModel::lockVault,
                             onSelectCategoryFilter = bovedaViewModel::selectCategoryFilter,
+                            onSearchQueryChanged = bovedaViewModel::onSearchQueryChanged,
                             onToggleRevealSecret = bovedaViewModel::toggleRevealSecret,
                             onCopySecret = bovedaViewModel::copySecretToClipboard,
                             onOpenNewEditor = bovedaViewModel::openNewItemEditor,
                             onOpenEditEditor = bovedaViewModel::openEditItemEditor,
                             onEditorDraftChanged = bovedaViewModel::updateEditorDraft,
+                            onGeneratePassword = bovedaViewModel::generatePasswordForDraft,
                             onDismissEditor = bovedaViewModel::dismissEditor,
                             onSaveSecretItem = bovedaViewModel::saveSecretItem,
                             onDocumentUriPicked = bovedaViewModel::onDocumentUriPicked,
+                            onOpenDocument = bovedaViewModel::requestOpenDocument,
+                            onRequestExportDocument = bovedaViewModel::requestExportDocument,
+                            onExportDocumentUriPicked = bovedaViewModel::onExportDocumentUriPicked,
+                            onOpenBackupExport = bovedaViewModel::openBackupExportDialog,
+                            onOpenBackupImport = bovedaViewModel::openBackupImportDialog,
+                            onDismissBackupDialog = bovedaViewModel::dismissBackupDialog,
+                            onBackupExportUriPicked = { uri, password ->
+                                bovedaViewModel.onBackupUriPicked(uri, password, exporting = true)
+                            },
+                            onBackupImportUriPicked = { uri, password ->
+                                bovedaViewModel.onBackupUriPicked(uri, password, exporting = false)
+                            },
+                            onConsumeOpenedDocument = bovedaViewModel::consumeOpenedDocument,
                             onRequestDeleteItem = bovedaViewModel::requestDeleteItem,
                             onConfirmDeleteItem = bovedaViewModel::confirmDeleteItem,
                             onDismissDeleteConfirmation = bovedaViewModel::dismissDeleteConfirmation,

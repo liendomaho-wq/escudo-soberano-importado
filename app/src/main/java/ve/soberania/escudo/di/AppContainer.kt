@@ -7,8 +7,11 @@ import ve.soberania.escudo.data.local.OnboardingPreferences
 import ve.soberania.escudo.data.repository.EncryptedVaultRepository
 import ve.soberania.escudo.data.repository.OfflineFirewallRepository
 import ve.soberania.escudo.data.repository.OfflinePostureRepository
+import ve.soberania.escudo.domain.blocklist.DefaultBlocklistSeeder
 import ve.soberania.escudo.domain.context.ContextManager
 import ve.soberania.escudo.domain.heuristic.HeuristicEngine
+import ve.soberania.escudo.security.DnsBypassDetector
+import ve.soberania.escudo.security.vault.VaultTempDocumentStore
 import ve.soberania.escudo.domain.report.AuditPdfGenerator
 import ve.soberania.escudo.domain.repository.FirewallRepository
 import ve.soberania.escudo.domain.repository.PostureRepository
@@ -37,6 +40,21 @@ class AppContainer(context: Context) {
                 EscudoDatabase.MIGRATION_3_4
             )
             .build()
+    }
+
+    val defaultBlocklistSeeder: DefaultBlocklistSeeder by lazy {
+        DefaultBlocklistSeeder(
+            context = appContext,
+            blockedDomainDao = database.blockedDomainDao()
+        )
+    }
+
+    val dnsBypassDetector: DnsBypassDetector by lazy {
+        DnsBypassDetector(appContext)
+    }
+
+    val vaultTempDocumentStore: VaultTempDocumentStore by lazy {
+        VaultTempDocumentStore(appContext)
     }
 
     val contextManager: ContextManager by lazy {
@@ -83,7 +101,8 @@ class AppContainer(context: Context) {
         EncryptedVaultRepository(
             context = appContext,
             vaultDao = database.vaultDao(),
-            cryptoManager = vaultCryptoManager
+            cryptoManager = vaultCryptoManager,
+            tempDocumentStore = vaultTempDocumentStore
         )
     }
 

@@ -1,22 +1,68 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Escudo Soberano v1.1.0
 
-# Run and deploy your AI Studio app
+Aplicación Android de ciberdefensa **100 % offline** para personas hispanohablantes, con énfasis en Venezuela y LatAm. Protege contra estafas por SMS/WhatsApp, rastreadores y dominios de phishing, y guarda secretos en una bóveda cifrada local.
 
-This contains everything you need to run your app locally.
+No hay telemetría, analítica de terceros ni APIs en la nube.
 
-View your app in AI Studio: https://ai.studio/apps/88f62acc-32e4-4b78-8f0f-377ba417c3d2
+## Qué incluye
 
-## Run Locally
+- **Protección DNS local** mediante `VpnService`. El perfil Cotidiano carga una lista negra predeterminada (anuncios, rastreadores, malware y phishing) en el primer arranque. Puedes importar o exportar listas propias.
+- **Respuesta DNS limpia**: si el DNS de salida no responde, la app devuelve `SERVFAIL` al teléfono para que el sitio no quede colgado.
+- **Recuperación del servicio**: rearranque `START_STICKY`, VPN siempre activa de Android y autoinicio tras reinicio si la protección estaba encendida.
+- **Aviso de evasión DNS**: detecta DNS privado de Android y riesgo IPv6/DoH, con pasos claros para corregirlo.
+- **Revisor de mensajes y enlaces**: motor antiestafa v2 con marcas locales (BDV, Banesco, Mercantil, Provincial, BNC, Bancamiga, Pago Móvil, Cashea, Sistema Patria, Zoom, MRW, Domesa, Tealca, Binance/USDT).
+- **Bóveda cifrada**: AES-256-GCM en Android Keystore, apertura/exportación de documentos, búsqueda, generador de contraseñas y respaldo cifrado con PBKDF2-HMAC-SHA256 + AES-256-GCM.
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+## Requisitos
 
+- Android 8.0 (API 26) o superior
+- Android Studio o JDK 17 + Android SDK 35
+- Un PIN, patrón o huella para usar la bóveda
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+## Compilar
+
+```bash
+./gradlew test
+./gradlew assembleRelease
+```
+
+El APK de release sale sin firmar (`app/build/outputs/apk/release/app-release-unsigned.apk`) salvo que configures la firma.
+
+## Firma y publicación
+
+1. Genera un almacén de claves propio (no lo subas al repositorio):
+
+```bash
+keytool -genkeypair -v -keystore escudo-soberano-release.jks -alias escudo -keyalg RSA -keysize 4096 -validity 10000
+```
+
+2. Firma el APK:
+
+```bash
+apksigner sign --ks escudo-soberano-release.jks --ks-key-alias escudo \
+  --out escudo-soberano-v1.1.0.apk \
+  app/build/outputs/apk/release/app-release-unsigned.apk
+apksigner verify --verbose escudo-soberano-v1.1.0.apk
+```
+
+3. En GitHub Actions, configura estos secretos del repositorio:
+
+- `KEYSTORE_BASE64`: el `.jks` codificado en Base64
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+
+El workflow `.github/workflows/android-release.yml` ejecuta pruebas, genera el APK, lo firma si los secretos existen y publica artefactos. Un tag `v*` crea un GitHub Release.
+
+## Documentación
+
+- [Guía rápida](GUIA_RAPIDA.md)
+- [Política de privacidad](PRIVACY_POLICY.md)
+- [Informe de ciberdefensa](CYBERDEFENSE_REPORT.md)
+
+## Limitaciones honestas
+
+- El filtro DNS no puede inspeccionar el contenido HTTPS de las páginas.
+- DNS privado, DoH del navegador o IPv6 pueden evadir parte del filtro; la app lo advierte.
+- Android puede detener la VPN si la optimización de batería es agresiva (Xiaomi, Samsung, Tecno, Motorola).
+- La bóveda depende del bloqueo de pantalla del teléfono. Si cambias huellas o PIN, Android puede invalidar la clave: usa el respaldo cifrado.

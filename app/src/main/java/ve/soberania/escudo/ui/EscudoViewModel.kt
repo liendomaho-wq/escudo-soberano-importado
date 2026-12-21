@@ -14,6 +14,8 @@ import kotlinx.coroutines.launch
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.model.FirewallStatus
 import ve.soberania.escudo.domain.repository.FirewallRepository
+import ve.soberania.escudo.security.DnsBypassAssessment
+import ve.soberania.escudo.security.DnsBypassDetector
 
 data class EscudoUiState(
     val firewallStatus: FirewallStatus = FirewallStatus.STANDBY,
@@ -29,7 +31,9 @@ data class EscudoUiState(
     val recentAllLogs: List<DnsLogEntity> = emptyList(),
     val showAllLogs: Boolean = false,
     val isBusy: Boolean = false,
-    val statusBanner: String? = null
+    val statusBanner: String? = null,
+    val dnsBypass: DnsBypassAssessment? = null,
+    val batteryOptimizationIgnored: Boolean = true
 )
 
 private data class EscudoFormState(
@@ -39,7 +43,9 @@ private data class EscudoFormState(
     val manualDomainError: String? = null,
     val showAllLogs: Boolean = false,
     val isBusy: Boolean = false,
-    val statusBanner: String? = null
+    val statusBanner: String? = null,
+    val dnsBypass: DnsBypassAssessment? = null,
+    val batteryOptimizationIgnored: Boolean = true
 )
 
 private data class EscudoTelemetrySnapshot(
@@ -51,7 +57,9 @@ private data class EscudoTelemetrySnapshot(
 )
 
 class EscudoViewModel(
-    private val firewallRepository: FirewallRepository
+    private val firewallRepository: FirewallRepository,
+    private val dnsBypassDetector: DnsBypassDetector? = null,
+    private val batteryOptimizationChecker: (() -> Boolean)? = null
 ) : ViewModel() {
 
     private val formState = MutableStateFlow(
@@ -94,7 +102,9 @@ class EscudoViewModel(
             recentAllLogs = allLogs,
             showAllLogs = form.showAllLogs,
             isBusy = form.isBusy,
-            statusBanner = form.statusBanner
+            statusBanner = form.statusBanner,
+            dnsBypass = form.dnsBypass,
+            batteryOptimizationIgnored = form.batteryOptimizationIgnored
         )
     }.stateIn(
         scope = viewModelScope,
@@ -235,13 +245,30 @@ class EscudoViewModel(
         formState.update { it.copy(statusBanner = null) }
     }
 
+    fun refreshProtectionAdvisories() {
+        val assessment = dnsBypassDetector?.assess()
+        val ignoringBattery = batteryOptimizationChecker?.invoke() ?: true
+        formState.update {
+            it.copy(
+                dnsBypass = assessment,
+                batteryOptimizationIgnored = ignoringBattery
+            )
+        }
+    }
+
     class Factory(
-        private val firewallRepository: FirewallRepository
+        private val firewallRepository: FirewallRepository,
+        private val dnsBypassDetector: DnsBypassDetector? = null,
+        private val batteryOptimizationChecker: (() -> Boolean)? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(EscudoViewModel::class.java)) {
-                return EscudoViewModel(firewallRepository) as T
+                return EscudoViewModel(
+                    firewallRepository = firewallRepository,
+                    dnsBypassDetector = dnsBypassDetector,
+                    batteryOptimizationChecker = batteryOptimizationChecker
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

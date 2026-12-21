@@ -14,6 +14,7 @@ import ve.soberania.escudo.data.local.BlockedDomainEntity
 import ve.soberania.escudo.data.local.DnsLogDao
 import ve.soberania.escudo.data.local.DnsLogEntity
 import ve.soberania.escudo.domain.HostsListParser
+import ve.soberania.escudo.domain.blocklist.DefaultBlocklistSeeder
 import ve.soberania.escudo.domain.model.FirewallStatus
 import ve.soberania.escudo.domain.model.SecurityProfile
 import ve.soberania.escudo.domain.report.AuditPdfGenerator
@@ -32,6 +33,9 @@ class OfflineFirewallRepository(
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val defaultBlocklistSeeder = DefaultBlocklistSeeder(appContext, blockedDomainDao)
+
+    suspend fun ensureDefaultBlocklistLoaded(): Int = defaultBlocklistSeeder.seedIfNeeded()
 
     private val _upstreamDns = MutableStateFlow(loadInitialUpstreamDns())
     override val upstreamDns: StateFlow<String> = _upstreamDns.asStateFlow()

@@ -768,7 +768,7 @@ class ContextAndAuditPdfTest {
                 advanceUntilIdle()
                 val afterComplete = vm.uiState.first { !it.showOnboarding }
                 assertFalse(afterComplete.showOnboarding)
-                assertTrue(onboardingPrefs.isOnboardingCompleted.first())
+                assertTrue(onboardingPrefs.isOnboardingCompleted.first { it })
 
                 vm.reopenOnboarding()
                 val reopened = vm.uiState.first { it.showOnboarding }

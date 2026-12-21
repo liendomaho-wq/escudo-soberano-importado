@@ -1,6 +1,7 @@
 {
   "name": "Escudo Soberano",
-  "description": "Suite de ciberseguridad móvil 100% Offline-First con cortafuegos DNS local, analizador de enlaces, bóveda cifrada y perfiles tácticos.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "version": "1.1.0",
+  "description": "Ciberdefensa Android 100% offline: filtro DNS local, revisor de estafas en español y bóveda cifrada.",
+  "offline": true,
+  "telemetry": false
 }

@@ -11,16 +11,26 @@ import ve.soberania.escudo.data.local.VaultItemEntity
 import ve.soberania.escudo.domain.model.DecryptedVaultItem
 import ve.soberania.escudo.domain.model.VaultCategory
 import ve.soberania.escudo.domain.repository.VaultRepository
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import ve.soberania.escudo.security.vault.VaultBackupCrypto
+import ve.soberania.escudo.security.vault.VaultBackupCryptoException
+import ve.soberania.escudo.security.vault.VaultBackupItem
+import ve.soberania.escudo.security.vault.VaultBackupPayload
 import ve.soberania.escudo.security.vault.VaultCryptoException
 import ve.soberania.escudo.security.vault.VaultCryptoManager
+import ve.soberania.escudo.security.vault.VaultDocumentContent
 import ve.soberania.escudo.security.vault.VaultPayloadSerializer
+import ve.soberania.escudo.security.vault.VaultTempDocumentStore
 import java.io.ByteArrayOutputStream
+import java.io.File
 import javax.crypto.AEADBadTagException
 
 class EncryptedVaultRepository(
     context: Context,
     private val vaultDao: VaultDao,
-    private val cryptoManager: VaultCryptoManager
+    private val cryptoManager: VaultCryptoManager,
+    private val tempDocumentStore: VaultTempDocumentStore = VaultTempDocumentStore(context)
 ) : VaultRepository {
 
     private val appContext = context.applicationContext
@@ -121,6 +131,157 @@ class EncryptedVaultRepository(
                 }
             }
         }
+
+    override suspend fun decryptDocument(id: Long): Result<VaultDocumentContent> =
+        withContext(Dispatchers.IO) {
+            runCatching { loadDocumentContent(id) }
+        }
+
+    override suspend fun prepareDocumentForOpen(id: Long): Result<Pair<File, String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val document = loadDocumentContent(id)
+                try {
+                    val file = tempDocumentStore.writeTempDocument(document.fileName, document.bytes)
+                    file to document.mimeType
+                } finally {
+                    VaultPayloadSerializer.wipeBytes(document.bytes)
+                }
+            }
+        }
+
+    override suspend fun exportDocumentToUri(id: Long, uri: Uri): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val document = loadDocumentContent(id)
+                try {
+                    val output = appContext.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("No se pudo escribir el documento exportado.")
+                    output.use { stream ->
+                        stream.write(document.bytes)
+                        stream.flush()
+                    }
+                    document.fileName
+                } finally {
+                    VaultPayloadSerializer.wipeBytes(document.bytes)
+                }
+            }
+        }
+
+    override suspend fun exportEncryptedBackup(uri: Uri, password: CharArray): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                migrateLegacyV1RecordsIfNeeded()
+                val entities = vaultDao.getAllEncrypted()
+                val items = entities.map { entity ->
+                    val category = runCatching {
+                        VaultCategory.valueOf(entity.category)
+                    }.getOrDefault(VaultCategory.NOTA_TACTICA)
+                    val decryptedBytes = cryptoManager.decrypt(entity.iv, entity.encryptedPayload)
+                    try {
+                        val payload = VaultPayloadSerializer.deserializeAndVerify(
+                            plaintextBytes = decryptedBytes,
+                            isDocument = category == VaultCategory.DOCUMENTO
+                        )
+                        VaultBackupItem(
+                            category = category.name,
+                            title = payload.title,
+                            secondaryLabel = payload.secondaryLabel,
+                            secretContent = payload.secretContent,
+                            fileName = payload.fileName,
+                            fileSizeBytes = payload.fileSizeBytes,
+                            sha256Hex = payload.sha256Hex,
+                            createdAtEpochMs = entity.createdAtEpochMs,
+                            updatedAtEpochMs = entity.updatedAtEpochMs
+                        )
+                    } finally {
+                        VaultPayloadSerializer.wipeBytes(decryptedBytes)
+                    }
+                }
+                val jsonBytes = backupJson.encodeToString(
+                    VaultBackupPayload(
+                        exportedAtEpochMs = System.currentTimeMillis(),
+                        items = items
+                    )
+                ).toByteArray(Charsets.UTF_8)
+                try {
+                    val encrypted = VaultBackupCrypto.encrypt(jsonBytes, password)
+                    val output = appContext.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("No se pudo escribir el respaldo cifrado.")
+                    output.use { stream ->
+                        stream.write(encrypted)
+                        stream.flush()
+                    }
+                    items.size
+                } finally {
+                    VaultPayloadSerializer.wipeBytes(jsonBytes)
+                    password.fill('\u0000')
+                }
+            }
+        }
+
+    override suspend fun importEncryptedBackup(uri: Uri, password: CharArray): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val encrypted = readAllBytes(uri, MAX_BACKUP_BYTES)
+                val plaintext = try {
+                    VaultBackupCrypto.decrypt(encrypted, password)
+                } catch (e: VaultBackupCryptoException) {
+                    throw e
+                } finally {
+                    password.fill('\u0000')
+                }
+                try {
+                    val payload = backupJson.decodeFromString<VaultBackupPayload>(
+                        String(plaintext, Charsets.UTF_8)
+                    )
+                    cryptoManager.ensureV2KeyProvisioned()
+                    var imported = 0
+                    payload.items.forEach { item ->
+                        val category = runCatching {
+                            VaultCategory.valueOf(item.category)
+                        }.getOrDefault(VaultCategory.NOTA_TACTICA)
+                        val serialized = if (category == VaultCategory.DOCUMENTO) {
+                            val documentBytes = java.util.Base64.getDecoder().decode(item.secretContent)
+                            try {
+                                VaultPayloadSerializer.serializeDocumentPayload(
+                                    title = item.title,
+                                    mimeType = item.secondaryLabel,
+                                    fileName = item.fileName ?: item.title,
+                                    documentBytes = documentBytes
+                                )
+                            } finally {
+                                VaultPayloadSerializer.wipeBytes(documentBytes)
+                            }
+                        } else {
+                            VaultPayloadSerializer.serializeTextPayload(
+                                title = item.title,
+                                secondaryLabel = item.secondaryLabel,
+                                secretContent = item.secretContent
+                            )
+                        }
+                        val blob = cryptoManager.encrypt(serialized)
+                        vaultDao.upsert(
+                            VaultItemEntity(
+                                category = category.name,
+                                encryptedPayload = blob.cipherText,
+                                iv = blob.iv,
+                                createdAtEpochMs = item.createdAtEpochMs,
+                                updatedAtEpochMs = item.updatedAtEpochMs
+                            )
+                        )
+                        imported++
+                    }
+                    imported
+                } finally {
+                    VaultPayloadSerializer.wipeBytes(plaintext)
+                }
+            }
+        }
+
+    override fun cleanupTemporaryDocuments() {
+        tempDocumentStore.cleanup()
+    }
 
     override suspend fun deleteItem(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
@@ -237,6 +398,52 @@ class EncryptedVaultRepository(
         }
     }
 
+    private suspend fun loadDocumentContent(id: Long): VaultDocumentContent {
+        val entity = vaultDao.getById(id)
+            ?: throw IllegalArgumentException("No se encontró el documento en la bóveda.")
+        val category = runCatching { VaultCategory.valueOf(entity.category) }
+            .getOrDefault(VaultCategory.NOTA_TACTICA)
+        require(category == VaultCategory.DOCUMENTO) {
+            "El registro seleccionado no es un documento."
+        }
+        val decryptedBytes = cryptoManager.decrypt(entity.iv, entity.encryptedPayload)
+        return try {
+            val payload = VaultPayloadSerializer.deserializeAndVerify(
+                plaintextBytes = decryptedBytes,
+                isDocument = true
+            )
+            val documentBytes = java.util.Base64.getDecoder().decode(payload.secretContent)
+            VaultDocumentContent(
+                fileName = payload.fileName ?: payload.title,
+                mimeType = payload.secondaryLabel.ifBlank { "application/octet-stream" },
+                bytes = documentBytes,
+                sha256Hex = payload.sha256Hex
+            )
+        } finally {
+            VaultPayloadSerializer.wipeBytes(decryptedBytes)
+        }
+    }
+
+    private fun readAllBytes(uri: Uri, maxBytes: Int): ByteArray {
+        val inputStream = appContext.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("No se pudo abrir el archivo de respaldo.")
+        inputStream.use { stream ->
+            val output = ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(chunk)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalArgumentException("El respaldo supera el tamaño máximo permitido.")
+                }
+                output.write(chunk, 0, read)
+            }
+            return output.toByteArray()
+        }
+    }
+
     private fun readBoundedBytes(uri: Uri): ByteArray {
         val inputStream = appContext.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("No se pudo abrir el documento seleccionado.")
@@ -292,4 +499,12 @@ class EncryptedVaultRepository(
         val displayName: String,
         val reportedSize: Long
     )
+
+    private companion object {
+        const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+        val backupJson = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+    }
 }

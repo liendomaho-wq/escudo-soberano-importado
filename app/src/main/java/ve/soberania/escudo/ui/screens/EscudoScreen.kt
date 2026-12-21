@@ -124,9 +124,9 @@ fun EscudoScreen(
     }
 
     val tunBadge = if (isActive) {
-        "TUN 10.0.0.2 // UDP:53 ACTIVO"
+        "PROTECCIÓN ACTIVA"
     } else {
-        "TUN 10.0.0.2 // UDP:53 INACTIVO"
+        "PROTECCIÓN EN ESPERA"
     }
     val networkBadge = if (hasNetwork) "RED ACTIVA" else "SIN RED / MODO AVIÓN"
     val networkColor = if (hasNetwork) CyberCyan else AmberWarning
@@ -247,7 +247,66 @@ fun EscudoScreen(
                 }
             }
 
-            TacticalSectionCard(title = "ESPECTRO DE TRÁFICO DNS // INTERLOCK VPN") {
+            uiState.dnsBypass?.takeIf { it.shouldWarn }?.let { warning ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("escudo_dns_bypass_warning"),
+                    shape = MaterialTheme.shapes.small,
+                    color = AmberWarning.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.7f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = warning.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = AmberWarning
+                        )
+                        Text(
+                            text = warning.body,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = warning.guidance,
+                            style = EscudoMonoTypography.logSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (!uiState.batteryOptimizationIgnored) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("escudo_battery_tip"),
+                    shape = MaterialTheme.shapes.small,
+                    color = CyberCyan.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Evita que Android apague la protección",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CyberCyan
+                        )
+                        Text(
+                            text = "En Xiaomi, Samsung, Tecno y Motorola, Android puede cerrar la protección en segundo plano para ahorrar batería. Entra en Ajustes → Aplicaciones → Escudo Soberano → Batería y elige “Sin restricciones” o “No optimizar”. En Xiaomi también revisa el inicio automático.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            TacticalSectionCard(title = "RESUMEN DE PROTECCIÓN") {
                 DnsTrafficSpectrumCanvas(
                     isActive = isActive,
                     blockedCount = uiState.blockedQueriesCount,
@@ -258,8 +317,8 @@ fun EscudoScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 TacticalTelemetryRow(
-                    label = "Estado del túnel local",
-                    value = if (isActive) "OPERATIVO" else uiState.firewallStatus.name,
+                    label = "Estado de la protección",
+                    value = if (isActive) "ACTIVA" else "EN ESPERA",
                     valueColor = statusColor
                 )
                 TacticalTelemetryRow(
@@ -308,7 +367,7 @@ fun EscudoScreen(
                 }
             }
 
-            TacticalSectionCard(title = "RESOLUTOR DNS SALIENTE (PROTECTED SOCKET)") {
+            TacticalSectionCard(title = "SERVIDOR DNS DE SALIDA") {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -371,7 +430,7 @@ fun EscudoScreen(
                 }
             }
 
-            TacticalSectionCard(title = "LISTAS NEGRAS OFFLINE (STORAGE ACCESS FRAMEWORK)") {
+            TacticalSectionCard(title = "LISTA DE SITIOS BLOQUEADOS") {
                 if (uiState.isBusy) {
                     LinearProgressIndicator(
                         modifier = Modifier
@@ -815,9 +874,9 @@ private fun DnsLogRow(log: DnsLogEntity) {
     }
 
     val (badgeText, badgeColor) = when (log.action) {
-        DnsLogEntity.ACTION_BLOCKED -> "NXDOMAIN" to MaterialTheme.colorScheme.error
-        DnsLogEntity.ACTION_ALLOWED -> "OK" to MaterialTheme.colorScheme.primary
-        else -> "TIMEOUT" to MaterialTheme.colorScheme.tertiary
+        DnsLogEntity.ACTION_BLOCKED -> "BLOQUEADO" to MaterialTheme.colorScheme.error
+        DnsLogEntity.ACTION_ALLOWED -> "PERMITIDO" to MaterialTheme.colorScheme.primary
+        else -> "SIN RESPUESTA" to MaterialTheme.colorScheme.tertiary
     }
 
     Row(

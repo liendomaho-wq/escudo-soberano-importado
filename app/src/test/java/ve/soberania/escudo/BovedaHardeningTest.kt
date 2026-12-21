@@ -553,6 +553,25 @@ class BovedaHardeningTest {
             return Result.success("clave.pem")
         }
 
+        override suspend fun decryptDocument(id: Long) =
+            Result.failure<ve.soberania.escudo.security.vault.VaultDocumentContent>(
+                UnsupportedOperationException()
+            )
+
+        override suspend fun prepareDocumentForOpen(id: Long) =
+            Result.failure<Pair<java.io.File, String>>(UnsupportedOperationException())
+
+        override suspend fun exportDocumentToUri(id: Long, uri: Uri) =
+            Result.failure<String>(UnsupportedOperationException())
+
+        override suspend fun exportEncryptedBackup(uri: Uri, password: CharArray) =
+            Result.failure<Int>(UnsupportedOperationException())
+
+        override suspend fun importEncryptedBackup(uri: Uri, password: CharArray) =
+            Result.failure<Int>(UnsupportedOperationException())
+
+        override fun cleanupTemporaryDocuments() = Unit
+
         override suspend fun deleteItem(id: Long): Result<Unit> {
             items.removeAll { it.id == id }
             countFlow.value = items.size

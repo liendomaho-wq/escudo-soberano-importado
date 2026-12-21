@@ -81,46 +81,46 @@ private data class OnboardingPageSpec(
 
 private val ONBOARDING_PAGES = listOf(
     OnboardingPageSpec(
-        code = "MÓDULO 01 // TUN 10.0.0.2/32",
-        title = "Soberanía de Red Local",
-        subtitle = "Cortafuegos DNS por interfaz virtual dentro de tu propio dispositivo. Las consultas permitidas se resuelven mediante el servidor DNS que tú configuras, sin intermediarios comerciales ni telemetría.",
+        code = "PASO 1 · PROTECCIÓN",
+        title = "Bloquea sitios peligrosos",
+        subtitle = "Escudo Soberano revisa las direcciones que tu teléfono intenta abrir y detiene rastreadores, malware y páginas de estafa. Todo ocurre en el dispositivo.",
         detailLines = listOf(
-            "Inspección determinista IPv4 / UDP:53 en tiempo real",
-            "Respuesta NXDOMAIN instantánea contra rastreadores",
-            "Listas negras y blancas editables 100 % offline"
+            "La lista de protección viene lista desde el primer uso",
+            "Puedes importar o exportar tu propia lista cuando quieras",
+            "Si un sitio permitido no responde, la app avisa y no deja la página colgada"
         ),
         accent = CyberCyan
     ),
     OnboardingPageSpec(
-        code = "MÓDULO 02 // MOTOR DETERMINISTA",
-        title = "Detección Heurística Offline",
-        subtitle = "Radiografía estructural instantánea de enlaces y mensajes sospechosos sin realizar ni una sola conexión.",
+        code = "PASO 2 · MENSAJES",
+        title = "Revisa SMS y WhatsApp sospechosos",
+        subtitle = "Pega el mensaje o comparte el enlace. La app busca señales de estafa típicas de Venezuela y LatAm sin conectarse a internet.",
         detailLines = listOf(
-            "Detección de ataques homográficos Unicode y Punycode (xn--)",
-            "Entropía de Shannon para dominios generados por algoritmos",
-            "Análisis léxico de ingeniería social y smishing en español"
+            "Alertas falsas de bancos, Pago Móvil, Cashea y Sistema Patria",
+            "Pedidos de dictar códigos SMS, OTP o de WhatsApp",
+            "Enlaces que imitan bancos o usan acortadores opacos"
         ),
         accent = AmberWarning
     ),
     OnboardingPageSpec(
-        code = "MÓDULO 03 // ANDROID KEYSTORE",
-        title = "Bóveda Hardware-Backed",
-        subtitle = "Celdas de memoria cifradas con AES-256-GCM en hardware seguro, protegidas por biometría y ventana efímera.",
+        code = "PASO 3 · BÓVEDA",
+        title = "Guarda claves y documentos",
+        subtitle = "La bóveda cifra tus secretos en el teléfono. Puedes abrir o exportar documentos y crear un respaldo con contraseña por si cambias de equipo.",
         detailLines = listOf(
-            "Claves no exportables ligadas a biometría / PIN del equipo",
-            "FLAG_SECURE permanente contra capturas y vista previa",
-            "Autobloqueo inmediato y borrado de portapapeles en 30 s"
+            "Se abre con huella o PIN y se bloquea al salir",
+            "Buscador y generador de contraseñas fuertes",
+            "Respaldo cifrado para recuperar tus datos"
         ),
         accent = CyberCyan
     ),
     OnboardingPageSpec(
-        code = "MÓDULO 04 // CONTEXTO & SHA-256",
-        title = "Perfiles de Contexto y Auditoría",
-        subtitle = "Conmutación operativa en vivo y reporte técnico PDF nativo con huella criptográfica verificable.",
+        code = "PASO 4 · PERFILES",
+        title = "Elige cuánta protección quieres",
+        subtitle = "Usa el perfil Cotidiano en el día a día, Tránsito en Wi-Fi pública o Aislamiento Total si solo quieres los sitios que tú autorices.",
         detailLines = listOf(
-            "Estándar, Tránsito Público y Aislamiento Total (solo whitelist)",
-            "Cierre preventivo (fail-closed) durante arranque en frío",
-            "Exportación A4 sin conexión con huella SHA-256 real"
+            "Cotidiano bloquea la lista de amenazas y deja pasar lo demás",
+            "Aislamiento Total solo permite tu lista de confianza",
+            "Puedes exportar un reporte PDF para revisar lo bloqueado"
         ),
         accent = CriticalRed
     )
@@ -417,7 +417,7 @@ fun OnboardingScreen(
                             text = if (isReopenedFromHelp) {
                                 "Volver a Consola"
                             } else {
-                                "Inicializar Sistema"
+                                "Activar protección"
                             },
                             style = MaterialTheme.typography.labelLarge
                         )
